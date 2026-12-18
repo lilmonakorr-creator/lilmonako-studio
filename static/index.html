@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lilmonako Studio</title>
+<script src="https://telegram.org/js/telegram-web-app.js?65"></script>
+<style>
+:root{
+  color-scheme: dark;
+  --bg: var(--tg-theme-bg-color, #0e0f14);
+  --panel: var(--tg-theme-secondary-bg-color, #16181f);
+  --text: var(--tg-theme-text-color, #f3f4fa);
+  --hint: var(--tg-theme-hint-color, #9298ab);
+  --accent: var(--tg-theme-button-color, #7c5cff);
+  --accent-text: var(--tg-theme-button-text-color, #fff);
+  --line: rgba(255,255,255,.08);
+  --radius: 20px;
+}
+*{box-sizing:border-box}
+body{margin:0;background:
+  radial-gradient(ellipse at 80% 0%, rgba(124,92,255,.18), transparent 40%), var(--bg);
+  color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;
+  padding:calc(18px + var(--tg-content-safe-area-inset-top,0px)) 0
+          calc(24px + var(--tg-content-safe-area-inset-bottom,0px));}
+main{width:min(100% - 28px,620px);margin:0 auto}
+header{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+.logo{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;
+  background:linear-gradient(135deg,#a855f7,#6366f1);font-size:22px}
+h1{font-size:22px;margin:0;letter-spacing:-.4px}
+.sub{color:var(--hint);font-size:13px;margin-top:2px}
+.card{background:linear-gradient(145deg,rgba(255,255,255,.045),transparent 55%),var(--panel);
+  border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin:14px 0}
+.label{font-weight:650;margin:0 0 10px;display:block}
+.drop{border:1px dashed rgba(255,255,255,.2);border-radius:14px;padding:16px;
+  display:grid;place-items:center;text-align:center;cursor:pointer;
+  background:rgba(255,255,255,.025)}
+.drop small{color:var(--hint);display:block;margin-top:4px}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));
+  gap:8px;margin-top:10px}
+.thumbs img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;
+  border:1px solid var(--line)}
+textarea,select{width:100%;color:var(--text);background:rgba(0,0,0,.25);
+  border:1px solid var(--line);border-radius:12px;padding:12px;font:inherit;outline:none}
+textarea{min-height:96px;resize:vertical}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.field label{display:block;font-size:12px;color:var(--hint);margin-bottom:6px}
+.toggle{display:flex;justify-content:space-between;align-items:center;
+  padding:12px;border:1px solid var(--line);border-radius:12px;margin-top:12px}
+button.primary{width:100%;border:0;border-radius:14px;padding:15px;margin-top:16px;
+  background:var(--accent);color:var(--accent-text);font:700 15px inherit;cursor:pointer}
+button.primary:disabled{opacity:.5;cursor:wait}
+.meter{height:8px;background:rgba(255,255,255,.08);border-radius:99px;
+  overflow:hidden;margin-top:14px;display:none}
+.meter>div{width:0;height:100%;
+  background:linear-gradient(90deg,#7c5cff,#38bdf8);transition:width .4s}
+.status{color:var(--hint);font-size:13px;margin-top:10px;min-height:18px}
+.history{display:grid;gap:12px;margin-top:14px}
+.item{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.item video{width:100%;display:block;background:#000;max-height:340px}
+.item-body{padding:12px 14px}
+.item-title{font-weight:600;margin:0 0 4px;word-break:break-word}
+.item-meta{color:var(--hint);font-size:12px}
+.pill{display:inline-block;font-size:11px;padding:3px 8px;border-radius:99px;
+  background:rgba(124,92,255,.18);color:#c4b5fd;margin-left:6px}
+.empty{color:var(--hint);text-align:center;padding:18px 4px;font-size:13px}
+input[type=file]{display:none}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="logo">✦</div>
+    <div>
+      <h1>Lilmonako Studio</h1>
+      <div class="sub" id="userLine">Загружаем…</div>
+    </div>
+  </header>
+
+  <section class="card">
+    <span class="label">1. Фото</span>
+    <label class="drop" for="photos">
+      <div>
+        <div style="font-size:24px">＋</div>
+        <strong>Выберите фото</strong>
+        <small>можно несколько · JPG, PNG, WEBP</small>
+      </div>
+    </label>
+    <input id="photos" type="file" accept="image/*" multiple>
+    <div class="thumbs" id="thumbs"></div>
+
+    <div style="height:14px"></div>
+    <span class="label">2. Аудио (необязательно)</span>
+    <label class="drop" for="audios">
+      <div>
+        <div style="font-size:22px">♫</div>
+        <strong>Выберите аудио</strong>
+        <small>MP3 или WAV</small>
+      </div>
+    </label>
+    <input id="audios" type="file" accept="audio/*" multiple>
+    <div class="status" id="audioInfo"></div>
+  </section>
+
+  <section class="card">
+    <label class="label" for="prompt">3. Опишите видео</label>
+    <textarea id="prompt" maxlength="2000"
+      placeholder="Например: кот летит на дельтаплане над озером, закат…"></textarea>
+
+    <div class="row">
+      <div class="field">
+        <label for="duration">Длительность</label>
+        <select id="duration"></select>
+      </div>
+      <div class="field">
+        <label for="resolution">Разрешение</label>
+        <select id="resolution"></select>
+      </div>
+    </div>
+
+    <div class="toggle">
+      <span>🎧 Выход со звуком</span>
+      <input type="checkbox" id="audioOut" checked>
+    </div>
+
+    <button class="primary" id="start">🚀 Создать видео</button>
+    <div class="meter" id="meter"><div id="bar"></div></div>
+    <div class="status" id="status"></div>
+  </section>
+
+  <section class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <span class="label" style="margin:0">История</span>
+      <span class="pill" id="historyCount">0</span>
+    </div>
+    <div class="history" id="history">
+      <div class="empty">Здесь появятся готовые видео</div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const tg = window.Telegram?.WebApp;
+  const $ = id => document.getElementById(id);
+
+  tg?.ready();
+  tg?.expand();
+  try {
+    tg?.setHeaderColor?.('bg_color');
+    tg?.setBackgroundColor?.('bg_color');
+  } catch (e) {}
+
+  const initData = tg?.initData || '';
+  const api = (path, opts = {}) => fetch(path, {
+    ...opts,
+    headers: { 'X-Telegram-Init-Data': initData, ...(opts.headers || {}) }
+  });
+
+  const photosInput = $('photos');
+  const audiosInput = $('audios');
+  const thumbs = $('thumbs');
+  const audioInfo = $('audioInfo');
+  const statusEl = $('status');
+  const meter = $('meter');
+  const bar = $('bar');
+  const startBtn = $('start');
+  let photoUrls = [];
+
+  photosInput.addEventListener('change', () => {
+    photoUrls.forEach(URL.revokeObjectURL);
+    photoUrls = [];
+    [...(photosInput.files || [])].forEach(f => {
+      photoUrls.push(URL.createObjectURL(f));
+    });
+    thumbs.innerHTML = photoUrls.map(u => `<img src="${u}" alt="">`).join('');
+  });
+
+  audiosInput.addEventListener('change', () => {
+    const files = [...(audiosInput.files || [])];
+    audioInfo.textContent = files.length
+      ? '🎵 ' + files.map(f => f.name).join(', ')
+      : '';
+  });
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
+
+  async function init() {
+    const r = await api('/api/me');
+    if (!r.ok) {
+      $('userLine').textContent = r.status === 403
+        ? 'Доступ закрыт — попроси добавить твой ID'
+        : 'Ошибка авторизации';
+      startBtn.disabled = true;
+      return;
+    }
+
+    const me = await r.json();
+    $('userLine').textContent =
+      `Привет, ${me.first_name || 'друг'}! · ${me.jobs_count} видео · ≈ $${me.spent_usd.toFixed(2)}`;
+
+    $('duration').innerHTML = me.durations
+      .map(d => `<option value="${d}">${d} сек</option>`).join('');
+
+    $('resolution').innerHTML = me.resolutions
+      .map(res => `<option value="${res}">${res} — $${me.prices[res].toFixed(2)}/сек</option>`)
+      .join('');
+    $('resolution').value = '720P';
+
+    loadHistory();
+  }
+
+  async function loadHistory() {
+    const r = await api('/api/tasks');
+    if (!r.ok) return;
+    const items = await r.json();
+
+    $('historyCount').textContent = items.length;
+    const box = $('history');
+
+    if (!items.length) {
+      box.innerHTML = '<div class="empty">Здесь появятся готовые видео</div>';
+      return;
+    }
+
+    box.innerHTML = items.map(it => {
+      const date = new Date(it.created_at * 1000).toLocaleString('ru-RU');
+      const video = it.video_url
+        ? `<video controls playsinline preload="metadata" src="${it.video_url}"></video>`
+        : '';
+      const err = it.status === 'failed' && it.error
+        ? `<div class="item-meta" style="color:#ff8e9b">${escapeHtml(it.error)}</div>`
+        : '';
+      return `<div class="item">${video}
+        <div class="item-body">
+          <div class="item-title">${escapeHtml((it.prompt || 'Без промпта').slice(0, 160))}</div>
+          <div class="item-meta">${date} · ${it.duration}с · ${it.resolution} · $${Number(it.price_usd).toFixed(2)} · ${it.status}</div>
+          ${err}
+        </div></div>`;
+    }).join('');
+  }
+
+  startBtn.addEventListener('click', async () => {
+    const photos = [...(photosInput.files || [])];
+    const audios = [...(audiosInput.files || [])];
+    const prompt = $('prompt').value.trim();
+
+    if (!photos.length && !prompt) {
+      statusEl.textContent = 'Нужно фото или промпт';
+      tg?.HapticFeedback?.notificationOccurred?.('error');
+      return;
+    }
+
+    startBtn.disabled = true;
+    meter.style.display = 'block';
+    bar.style.width = '0%';
+    statusEl.textContent = 'Отправляем файлы…';
+
+    const fd = new FormData();
+    photos.forEach(f => fd.append('photos', f));
+    audios.forEach(f => fd.append('audios', f));
+    fd.append('prompt', prompt);
+    fd.append('duration', $('duration').value);
+    fd.append('resolution', $('resolution').value);
+    fd.append('audio', $('audioOut').checked ? '1' : '0');
+
+    try {
+      const r = await api('/api/tasks', { method: 'POST', body: fd });
+      if (!r.ok) {
+        let detail = 'Ошибка ' + r.status;
+        try { detail = (await r.json()).detail || detail; } catch (e) {}
+        throw new Error(detail);
+      }
+
+      const task = await r.json();
+      statusEl.textContent = `Задача создана (≈ $${task.price_usd}). Ждём…`;
+      pollTask(task.id);
+    } catch (e) {
+      statusEl.textContent = e.message;
+      startBtn.disabled = false;
+      tg?.HapticFeedback?.notificationOccurred?.('error');
+    }
+  });
+
+  async function pollTask(id) {
+    for (;;) {
+      try {
+        const r = await api('/api/tasks/' + id);
+        const t = await r.json();
+
+        if (t.status === 'done') {
+          bar.style.width = '100%';
+          statusEl.textContent = '✅ Готово — видео в истории ниже';
+          startBtn.disabled = false;
+          tg?.HapticFeedback?.notificationOccurred?.('success');
+          loadHistory();
+          return;
+        }
+
+        if (t.status === 'failed') {
+          statusEl.textContent = '❌ ' + (t.error || 'ошибка');
+          startBtn.disabled = false;
+          tg?.HapticFeedback?.notificationOccurred?.('error');
+          loadHistory();
+          return;
+        }
+
+        bar.style.width = (t.status === 'running' ? 55 : 20) + '%';
+        statusEl.textContent = t.status === 'running'
+          ? 'Генерируем видео… (обычно 1–3 минуты)'
+          : 'В очереди…';
+      } catch (e) {}
+
+      await new Promise(res => setTimeout(res, 3000));
+    }
+  }
+
+  init().catch(() => {
+    $('userLine').textContent = 'Сервер не отвечает';
+  });
+})();
+</script>
+</body>
+</html>
