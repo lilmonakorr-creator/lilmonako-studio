@@ -65,7 +65,12 @@ MAX_AUTH_AGE = 24 * 60 * 60
 POLL_SECONDS = 15          # как часто спрашиваем Alibaba о готовности
 POLL_ATTEMPTS = 240        # ~1 час максимум
 
-DURATIONS = [5, 10, 15]
+DURATIONS = None  # любое от MIN_DURATION до MAX_DURATION
+MIN_DURATION = 2
+MAX_DURATION = 45
+MAX_PROMPT_CHARS = 20000
+MAX_TOTAL_BYTES = 60 * 1024 * 1024
+
 RESOLUTIONS = ["480P", "720P", "1080P"]
 PRICE_PER_SECOND = {"480P": 0.068, "720P": 0.14, "1080P": 0.28}
 
