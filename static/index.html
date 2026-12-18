@@ -50,6 +50,35 @@ textarea{min-height:96px;resize:vertical}
 button.primary{width:100%;border:0;border-radius:14px;padding:15px;margin-top:16px;
   background:var(--accent);color:var(--accent-text);font:700 15px inherit;cursor:pointer}
 button.primary:disabled{opacity:.5;cursor:wait}
+
+/* ползунок длительности */
+.slider-wrap{margin-top:14px}
+.slider-head{display:flex;justify-content:space-between;align-items:baseline;
+  font-size:12px;color:var(--hint);margin-bottom:8px}
+.slider-value{font-size:18px;font-weight:700;color:var(--text)}
+.slider-value small{font-size:12px;font-weight:400;color:var(--hint);margin-left:4px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:30px;
+  background:transparent;outline:none}
+input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:99px;
+  background:rgba(255,255,255,.12)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;
+  width:26px;height:26px;border-radius:50%;margin-top:-9px;
+  background:linear-gradient(135deg,#a855f7,#6366f1);
+  border:2px solid #0e0f14;box-shadow:0 2px 10px rgba(124,92,255,.5)}
+input[type=range]::-moz-range-track{height:8px;border-radius:99px;
+  background:rgba(255,255,255,.12)}
+input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;
+  background:linear-gradient(135deg,#a855f7,#6366f1);border:2px solid #0e0f14}
+.slider-ticks{display:flex;justify-content:space-between;font-size:11px;
+  color:var(--hint);margin-top:2px}
+
+.price{margin-top:14px;padding:12px 14px;border-radius:12px;
+  background:rgba(124,92,255,.10);border:1px solid rgba(124,92,255,.25);
+  display:flex;justify-content:space-between;align-items:center;font-size:13px}
+.price b{font-size:16px}
+.prompt-counter{display:flex;justify-content:space-between;font-size:11px;
+  color:var(--hint);margin-top:6px}
+
 .meter{height:8px;background:rgba(255,255,255,.08);border-radius:99px;
   overflow:hidden;margin-top:14px;display:none}
 .meter>div{width:0;height:100%;
@@ -104,23 +133,39 @@ input[type=file]{display:none}
 
   <section class="card">
     <label class="label" for="prompt">3. Опишите видео</label>
-    <textarea id="prompt" maxlength="2000"
+    <textarea id="prompt" maxlength="20000"
       placeholder="Например: кот летит на дельтаплане над озером, закат…"></textarea>
+    <div class="prompt-counter">
+      <span>до 20 000 символов</span>
+      <span id="promptCount">0</span>
+    </div>
+
+    <div class="slider-wrap">
+      <div class="slider-head">
+        <span>Длительность</span>
+        <span class="slider-value"><span id="durVal">5</span><small>сек</small></span>
+      </div>
+      <input id="duration" type="range" min="2" max="45" step="1" value="5">
+      <div class="slider-ticks"><span>2</span><span>10</span><span>20</span><span>30</span><span>45</span></div>
+    </div>
 
     <div class="row">
-      <div class="field">
-        <label for="duration">Длительность</label>
-        <select id="duration"></select>
-      </div>
       <div class="field">
         <label for="resolution">Разрешение</label>
         <select id="resolution"></select>
       </div>
+      <div class="field">
+        <label>&nbsp;</label>
+        <div class="toggle" style="margin-top:0;height:46px">
+          <span>🎧 Звук</span>
+          <input type="checkbox" id="audioOut" checked>
+        </div>
+      </div>
     </div>
 
-    <div class="toggle">
-      <span>🎧 Выход со звуком</span>
-      <input type="checkbox" id="audioOut" checked>
+    <div class="price">
+      <span>Примерная стоимость</span>
+      <b id="priceLine">$0.70</b>
     </div>
 
     <button class="primary" id="start">🚀 Создать видео</button>
@@ -165,15 +210,34 @@ input[type=file]{display:none}
   const meter = $('meter');
   const bar = $('bar');
   const startBtn = $('start');
-  let photoUrls = [];
+  const durInput = $('duration');
+  const durVal = $('durVal');
+  const promptInput = $('prompt');
+  const promptCount = $('promptCount');
+  const priceLine = $('priceLine');
+
+  let prices = { "480P": 0.068, "720P": 0.14, "1080P": 0.28 };
+
+  function recalcPrice() {
+    const res = $('resolution').value || '720P';
+    const sec = Number(durInput.value) || 5;
+    const price = (prices[res] ?? 0) * sec;
+    priceLine.textContent = '$' + price.toFixed(2);
+  }
+
+  durInput.addEventListener('input', () => {
+    durVal.textContent = durInput.value;
+    recalcPrice();
+  });
+
+  promptInput.addEventListener('input', () => {
+    promptCount.textContent = promptInput.value.length;
+  });
 
   photosInput.addEventListener('change', () => {
-    photoUrls.forEach(URL.revokeObjectURL);
-    photoUrls = [];
-    [...(photosInput.files || [])].forEach(f => {
-      photoUrls.push(URL.createObjectURL(f));
-    });
-    thumbs.innerHTML = photoUrls.map(u => `<img src="${u}" alt="">`).join('');
+    const files = [...(photosInput.files || [])];
+    const urls = files.map(f => URL.createObjectURL(f));
+    thumbs.innerHTML = urls.map(u => `<img src="${u}" alt="">`).join('');
   });
 
   audiosInput.addEventListener('change', () => {
@@ -200,17 +264,25 @@ input[type=file]{display:none}
     }
 
     const me = await r.json();
+    if (me.prices) prices = me.prices;
+
     $('userLine').textContent =
       `Привет, ${me.first_name || 'друг'}! · ${me.jobs_count} видео · ≈ $${me.spent_usd.toFixed(2)}`;
 
-    $('duration').innerHTML = me.durations
-      .map(d => `<option value="${d}">${d} сек</option>`).join('');
+    if (me.min_duration) durInput.min = me.min_duration;
+    if (me.max_duration) durInput.max = me.max_duration;
+    durInput.value = Math.min(5, Number(durInput.max) || 45);
+    durVal.textContent = durInput.value;
+
+    if (me.max_prompt) promptInput.maxLength = me.max_prompt;
 
     $('resolution').innerHTML = me.resolutions
       .map(res => `<option value="${res}">${res} — $${me.prices[res].toFixed(2)}/сек</option>`)
       .join('');
     $('resolution').value = '720P';
+    $('resolution').addEventListener('change', recalcPrice);
 
+    recalcPrice();
     loadHistory();
   }
 
@@ -247,7 +319,7 @@ input[type=file]{display:none}
   startBtn.addEventListener('click', async () => {
     const photos = [...(photosInput.files || [])];
     const audios = [...(audiosInput.files || [])];
-    const prompt = $('prompt').value.trim();
+    const prompt = promptInput.value.trim();
 
     if (!photos.length && !prompt) {
       statusEl.textContent = 'Нужно фото или промпт';
@@ -264,7 +336,7 @@ input[type=file]{display:none}
     photos.forEach(f => fd.append('photos', f));
     audios.forEach(f => fd.append('audios', f));
     fd.append('prompt', prompt);
-    fd.append('duration', $('duration').value);
+    fd.append('duration', durInput.value);
     fd.append('resolution', $('resolution').value);
     fd.append('audio', $('audioOut').checked ? '1' : '0');
 
