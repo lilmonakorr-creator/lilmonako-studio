@@ -59,17 +59,18 @@ MEDIA_SECRET = (
 ).encode()
 
 MAX_FILE_BYTES = int(os.getenv("MAX_FILE_BYTES", str(30 * 1024 * 1024)))
+MAX_TOTAL_BYTES = int(os.getenv("MAX_TOTAL_BYTES", str(60 * 1024 * 1024)))
 MAX_FILES = int(os.getenv("MAX_FILES", "10"))
 MAX_AUTH_AGE = 24 * 60 * 60
 
-POLL_SECONDS = 15          # как часто спрашиваем Alibaba о готовности
-POLL_ATTEMPTS = 240        # ~1 час максимум
-
-DURATIONS = None  # любое от MIN_DURATION до MAX_DURATION
+# длительность — любой диапазон от MIN до MAX (ползунок в приложении)
 MIN_DURATION = 2
 MAX_DURATION = 45
-MAX_PROMPT_CHARS = 20000
-MAX_TOTAL_BYTES = 60 * 1024 * 1024
+# лимит длины промпта (как у HappyWan)
+MAX_PROMPT_CHARS = int(os.getenv("MAX_PROMPT_CHARS", "20000"))
+
+POLL_SECONDS = 15          # как часто спрашиваем Alibaba о готовности
+POLL_ATTEMPTS = 240        # ~1 час максимум
 
 RESOLUTIONS = ["480P", "720P", "1080P"]
 PRICE_PER_SECOND = {"480P": 0.068, "720P": 0.14, "1080P": 0.28}
@@ -492,10 +493,12 @@ async def me(user: dict = Depends(telegram_user)):
         "id": uid,
         "first_name": user.get("first_name"),
         "username": user.get("username"),
-        "durations": DURATIONS,
+        "min_duration": MIN_DURATION,
+        "max_duration": MAX_DURATION,
         "resolutions": RESOLUTIONS,
         "prices": PRICE_PER_SECOND,
         "max_files": MAX_FILES,
+        "max_prompt": MAX_PROMPT_CHARS,
         "jobs_count": row["n"],
         "spent_usd": round(row["s"], 2),
     }
@@ -514,10 +517,14 @@ async def create_task(
     uid = int(user["id"])
     prompt = prompt.strip()
 
-    if duration not in DURATIONS:
-        raise HTTPException(400, "Недопустимая длительность")
+    if duration < MIN_DURATION or duration > MAX_DURATION:
+        raise HTTPException(
+            400, f"Длительность должна быть от {MIN_DURATION} до {MAX_DURATION} секунд"
+        )
     if resolution not in RESOLUTIONS:
         raise HTTPException(400, "Недопустимое разрешение")
+    if len(prompt) > MAX_PROMPT_CHARS:
+        raise HTTPException(400, f"Промпт длиннее {MAX_PROMPT_CHARS} символов")
     if not prompt and not photos:
         raise HTTPException(400, "Нужен промпт или хотя бы одно фото")
     if len(photos) + len(audios) > MAX_FILES:
@@ -551,6 +558,13 @@ async def create_task(
             records.append((await save(f, "image"), "image"))
         for f in audios:
             records.append((await save(f, "audio"), "audio"))
+
+        total = sum(p.stat().st_size for p, _ in records)
+        if total > MAX_TOTAL_BYTES:
+            raise HTTPException(
+                413,
+                f"Суммарный размер файлов слишком большой (макс. {MAX_TOTAL_BYTES // (1024 * 1024)} МБ)",
+            )
 
         price = round(PRICE_PER_SECOND[resolution] * duration, 2)
         now = int(time.time())
