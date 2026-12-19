@@ -8,109 +8,215 @@
 <style>
 :root{
   color-scheme: dark;
-  --bg: var(--tg-theme-bg-color, #0e0f14);
-  --panel: var(--tg-theme-secondary-bg-color, #16181f);
+  --bg: var(--tg-theme-bg-color, #0b0c12);
+  --panel: var(--tg-theme-secondary-bg-color, #14161e);
   --text: var(--tg-theme-text-color, #f3f4fa);
-  --hint: var(--tg-theme-hint-color, #9298ab);
+  --hint: var(--tg-theme-hint-color, #8b91a6);
   --accent: var(--tg-theme-button-color, #7c5cff);
   --accent-text: var(--tg-theme-button-text-color, #fff);
-  --line: rgba(255,255,255,.08);
+  --line: rgba(255,255,255,.075);
+  --glass: rgba(255,255,255,.045);
   --radius: 20px;
 }
 *{box-sizing:border-box}
-body{margin:0;background:
-  radial-gradient(ellipse at 80% 0%, rgba(124,92,255,.18), transparent 40%), var(--bg);
-  color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;
+html,body{margin:0}
+body{
+  background:
+    radial-gradient(900px 420px at 82% -8%, rgba(124,92,255,.22), transparent 62%),
+    radial-gradient(700px 380px at 8% 22%, rgba(56,189,248,.10), transparent 60%),
+    var(--bg);
+  color:var(--text);
+  font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;
+  -webkit-font-smoothing:antialiased;
   padding:calc(18px + var(--tg-content-safe-area-inset-top,0px)) 0
-          calc(24px + var(--tg-content-safe-area-inset-bottom,0px));}
+          calc(30px + var(--tg-content-safe-area-inset-bottom,0px));
+}
 main{width:min(100% - 28px,620px);margin:0 auto}
+
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes pop{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
+@keyframes shimmer{0%{background-position:-200% 0}100%{background-position:200% 0}}
+.rise{animation:rise .45s cubic-bezier(.2,.7,.3,1) both}
+.card.rise:nth-child(1){animation-delay:.02s}
+.card.rise:nth-child(2){animation-delay:.07s}
+.card.rise:nth-child(3){animation-delay:.12s}
+
 header{display:flex;align-items:center;gap:12px;margin-bottom:18px}
-.logo{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;
-  background:linear-gradient(135deg,#a855f7,#6366f1);font-size:22px}
-h1{font-size:22px;margin:0;letter-spacing:-.4px}
-.sub{color:var(--hint);font-size:13px;margin-top:2px}
-.card{background:linear-gradient(145deg,rgba(255,255,255,.045),transparent 55%),var(--panel);
-  border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin:14px 0}
-.label{font-weight:650;margin:0 0 10px;display:block}
-.drop{border:1px dashed rgba(255,255,255,.2);border-radius:14px;padding:16px;
+.logo{width:46px;height:46px;border-radius:15px;display:grid;place-items:center;
+  background:linear-gradient(140deg,#a855f7,#6366f1 60%,#38bdf8);
+  box-shadow:0 8px 26px rgba(124,92,255,.35), inset 0 1px 0 rgba(255,255,255,.35)}
+.logo svg{width:24px;height:24px;stroke:#fff;fill:none;stroke-width:1.8;
+  stroke-linecap:round;stroke-linejoin:round}
+h1{font-size:21px;margin:0;letter-spacing:-.45px}
+.sub{color:var(--hint);font-size:13px;margin-top:3px}
+
+.card{
+  position:relative;
+  background:linear-gradient(150deg,var(--glass),transparent 58%),var(--panel);
+  border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin:14px 0;
+  box-shadow:0 10px 30px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.045);
+}
+.label{font-weight:650;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+.label svg{width:17px;height:17px;stroke:var(--accent);fill:none;stroke-width:1.8;
+  stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+.drop{border:1px dashed rgba(255,255,255,.18);border-radius:14px;padding:16px;
   display:grid;place-items:center;text-align:center;cursor:pointer;
-  background:rgba(255,255,255,.025)}
-.drop small{color:var(--hint);display:block;margin-top:4px}
-.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));
+  background:rgba(255,255,255,.022);transition:border-color .2s,background .2s,
+  transform .12s;user-select:none}
+.drop:active{transform:scale(.985);background:rgba(255,255,255,.05)}
+.drop:hover{border-color:rgba(124,92,255,.55)}
+.drop svg{width:26px;height:26px;stroke:var(--hint);fill:none;stroke-width:1.6;
+  stroke-linecap:round;stroke-linejoin:round}
+.drop strong{display:block;margin-top:6px;font-weight:600}
+.drop small{color:var(--hint);display:block;margin-top:3px;font-size:12px}
+
+.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));
   gap:8px;margin-top:10px}
-.thumbs img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;
-  border:1px solid var(--line)}
-textarea,select{width:100%;color:var(--text);background:rgba(0,0,0,.25);
-  border:1px solid var(--line);border-radius:12px;padding:12px;font:inherit;outline:none}
-textarea{min-height:96px;resize:vertical}
+.thumbs img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:11px;
+  border:1px solid var(--line);animation:pop .25s ease both}
+
+textarea,select{width:100%;color:var(--text);background:rgba(0,0,0,.28);
+  border:1px solid var(--line);border-radius:12px;padding:12px;font:inherit;outline:none;
+  transition:border-color .2s,box-shadow .2s}
+textarea:focus,select:focus{border-color:rgba(124,92,255,.6);
+  box-shadow:0 0 0 3px rgba(124,92,255,.14)}
+textarea{min-height:100px;resize:vertical;line-height:1.5}
+
 .row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
 .field label{display:block;font-size:12px;color:var(--hint);margin-bottom:6px}
-.toggle{display:flex;justify-content:space-between;align-items:center;
-  padding:12px;border:1px solid var(--line);border-radius:12px;margin-top:12px}
-button.primary{width:100%;border:0;border-radius:14px;padding:15px;margin-top:16px;
-  background:var(--accent);color:var(--accent-text);font:700 15px inherit;cursor:pointer}
-button.primary:disabled{opacity:.5;cursor:wait}
 
-/* ползунок длительности */
-.slider-wrap{margin-top:14px}
+.toggle{display:flex;justify-content:space-between;align-items:center;
+  padding:11px 12px;border:1px solid var(--line);border-radius:12px;
+  background:rgba(0,0,0,.18);font-size:14px}
+.toggle span{display:flex;align-items:center;gap:7px}
+.toggle svg{width:16px;height:16px;stroke:var(--hint);fill:none;stroke-width:1.7;
+  stroke-linecap:round;stroke-linejoin:round}
+input[type=checkbox]{accent-color:var(--accent);width:18px;height:18px}
+
+.slider-wrap{margin-top:16px}
 .slider-head{display:flex;justify-content:space-between;align-items:baseline;
-  font-size:12px;color:var(--hint);margin-bottom:8px}
-.slider-value{font-size:18px;font-weight:700;color:var(--text)}
+  font-size:12px;color:var(--hint);margin-bottom:6px}
+.slider-value{font-size:19px;font-weight:750;color:var(--text)}
 .slider-value small{font-size:12px;font-weight:400;color:var(--hint);margin-left:4px}
 input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:30px;
-  background:transparent;outline:none}
+  background:transparent;outline:none;margin:0}
 input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:99px;
   background:rgba(255,255,255,.12)}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;
   width:26px;height:26px;border-radius:50%;margin-top:-9px;
-  background:linear-gradient(135deg,#a855f7,#6366f1);
-  border:2px solid #0e0f14;box-shadow:0 2px 10px rgba(124,92,255,.5)}
+  background:linear-gradient(140deg,#a855f7,#6366f1);
+  border:2px solid #0b0c12;box-shadow:0 3px 12px rgba(124,92,255,.55)}
 input[type=range]::-moz-range-track{height:8px;border-radius:99px;
   background:rgba(255,255,255,.12)}
 input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;
-  background:linear-gradient(135deg,#a855f7,#6366f1);border:2px solid #0e0f14}
+  background:linear-gradient(140deg,#a855f7,#6366f1);border:2px solid #0b0c12}
 .slider-ticks{display:flex;justify-content:space-between;font-size:11px;
   color:var(--hint);margin-top:2px}
 
-.price{margin-top:14px;padding:12px 14px;border-radius:12px;
-  background:rgba(124,92,255,.10);border:1px solid rgba(124,92,255,.25);
+.price{margin-top:14px;padding:12px 14px;border-radius:13px;
+  background:linear-gradient(120deg,rgba(124,92,255,.14),rgba(56,189,248,.08));
+  border:1px solid rgba(124,92,255,.28);
   display:flex;justify-content:space-between;align-items:center;font-size:13px}
 .price b{font-size:16px}
+
 .prompt-counter{display:flex;justify-content:space-between;font-size:11px;
   color:var(--hint);margin-top:6px}
 
+button.primary{width:100%;border:0;border-radius:15px;padding:16px;margin-top:16px;
+  background:linear-gradient(140deg,#a855f7,#6366f1 70%,#38bdf8);
+  color:#fff;font:700 15px inherit;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;gap:9px;
+  box-shadow:0 10px 26px rgba(124,92,255,.35);
+  transition:transform .12s,filter .2s}
+button.primary:active{transform:scale(.985)}
+button.primary:disabled{opacity:.5;cursor:wait;filter:saturate(.4)}
+button.primary svg{width:18px;height:18px;stroke:#fff;fill:none;stroke-width:1.9;
+  stroke-linecap:round;stroke-linejoin:round}
+
 .meter{height:8px;background:rgba(255,255,255,.08);border-radius:99px;
   overflow:hidden;margin-top:14px;display:none}
-.meter>div{width:0;height:100%;
-  background:linear-gradient(90deg,#7c5cff,#38bdf8);transition:width .4s}
-.status{color:var(--hint);font-size:13px;margin-top:10px;min-height:18px}
+.meter>div{width:0;height:100%;border-radius:99px;
+  background:linear-gradient(90deg,#7c5cff,#38bdf8);
+  transition:width .9s linear}
+.progress-wrap{position:relative}
+
+.status{color:var(--hint);font-size:13px;margin-top:10px;min-height:18px;
+  display:flex;align-items:center;gap:8px}
+.status .clock{font-variant-numeric:tabular-nums;font-weight:600;color:var(--text)}
+.dot-spin{width:13px;height:13px;border-radius:50%;flex:none;
+  border:2px solid rgba(124,92,255,.25);border-top-color:#7c5cff;
+  animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
 .history{display:grid;gap:12px;margin-top:14px}
-.item{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden}
-.item video{width:100%;display:block;background:#000;max-height:340px}
+.item{background:var(--panel);border:1px solid var(--line);border-radius:16px;
+  overflow:hidden;animation:rise .4s cubic-bezier(.2,.7,.3,1) both;
+  transition:border-color .2s,transform .15s}
+.item:hover{border-color:rgba(255,255,255,.14);transform:translateY(-1px)}
+.item video{width:100%;display:block;background:#000;max-height:360px}
 .item-body{padding:12px 14px}
-.item-title{font-weight:600;margin:0 0 4px;word-break:break-word}
+.item-title{font-weight:600;margin:0 0 5px;word-break:break-word;font-size:14px}
 .item-meta{color:var(--hint);font-size:12px}
-.pill{display:inline-block;font-size:11px;padding:3px 8px;border-radius:99px;
-  background:rgba(124,92,255,.18);color:#c4b5fd;margin-left:6px}
-.empty{color:var(--hint);text-align:center;padding:18px 4px;font-size:13px}
+.pill{display:inline-block;font-size:11px;padding:3px 9px;border-radius:99px;
+  background:rgba(124,92,255,.18);color:#c4b5fd;font-weight:600}
+.empty{color:var(--hint);text-align:center;padding:20px 4px;font-size:13px}
+
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.btn-sm{border:1px solid var(--line);background:rgba(255,255,255,.04);
+  color:var(--text);border-radius:11px;padding:9px 12px;font:600 12.5px inherit;
+  display:inline-flex;align-items:center;gap:6px;cursor:pointer;
+  transition:background .2s,border-color .2s,transform .12s}
+.btn-sm:active{transform:scale(.97)}
+.btn-sm:hover{background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.18)}
+.btn-sm:disabled{opacity:.45;cursor:wait}
+.btn-sm svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.9;
+  stroke-linecap:round;stroke-linejoin:round}
+.btn-sm.gold{border-color:rgba(234,179,8,.35);color:#fde68a;
+  background:rgba(234,179,8,.09)}
+.btn-sm.gold:hover{background:rgba(234,179,8,.16)}
+
+.upscale-list{display:grid;gap:8px;margin-top:12px}
+.up-item{border:1px solid var(--line);border-radius:12px;overflow:hidden;
+  background:rgba(0,0,0,.2)}
+.up-item video{width:100%;display:block;background:#000;max-height:320px}
+.up-item-bar{padding:8px 11px;font-size:12px;color:var(--hint);
+  display:flex;justify-content:space-between;align-items:center;gap:8px}
+.up-item-bar .tag{color:#fde68a;font-weight:600;display:flex;align-items:center;gap:5px}
+.up-item-bar .tag svg{width:13px;height:13px;stroke:currentColor;fill:none;
+  stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+
+.toast{position:fixed;left:50%;bottom:calc(22px + var(--tg-content-safe-area-inset-bottom,0px));
+  transform:translate(-50%,20px);opacity:0;pointer-events:none;
+  background:rgba(20,22,30,.96);border:1px solid var(--line);
+  border-radius:14px;padding:11px 16px;font-size:13px;font-weight:600;
+  box-shadow:0 14px 40px rgba(0,0,0,.5);
+  transition:opacity .28s,transform .28s;z-index:99;max-width:88vw;text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
 input[type=file]{display:none}
 </style>
 </head>
 <body>
 <main>
   <header>
-    <div class="logo">✦</div>
+    <div class="logo">
+      <svg viewBox="0 0 24 24"><path d="M12 3l2.2 5.2L19.5 10l-4.4 3.1L16.6 19 12 16.1 7.4 19l1.5-5.9L4.5 10l5.3-1.8z"/></svg>
+    </div>
     <div>
       <h1>Lilmonako Studio</h1>
       <div class="sub" id="userLine">Загружаем…</div>
     </div>
   </header>
 
-  <section class="card">
-    <span class="label">1. Фото</span>
+  <section class="card rise">
+    <span class="label">
+      <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="8.5" cy="10.5" r="1.6"/><path d="M21 16l-5-4-6 6"/></svg>
+      1. Фото
+    </span>
     <label class="drop" for="photos">
       <div>
-        <div style="font-size:24px">＋</div>
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
         <strong>Выберите фото</strong>
         <small>можно несколько · JPG, PNG, WEBP</small>
       </div>
@@ -118,11 +224,14 @@ input[type=file]{display:none}
     <input id="photos" type="file" accept="image/*" multiple>
     <div class="thumbs" id="thumbs"></div>
 
-    <div style="height:14px"></div>
-    <span class="label">2. Аудио (необязательно)</span>
+    <div style="height:16px"></div>
+    <span class="label">
+      <svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>
+      2. Аудио (необязательно)
+    </span>
     <label class="drop" for="audios">
       <div>
-        <div style="font-size:22px">♫</div>
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
         <strong>Выберите аудио</strong>
         <small>MP3 или WAV</small>
       </div>
@@ -131,8 +240,11 @@ input[type=file]{display:none}
     <div class="status" id="audioInfo"></div>
   </section>
 
-  <section class="card">
-    <label class="label" for="prompt">3. Опишите видео</label>
+  <section class="card rise">
+    <label class="label" for="prompt">
+      <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h12M4 18h9"/></svg>
+      3. Опишите видео
+    </label>
     <textarea id="prompt" maxlength="20000"
       placeholder="Например: кот летит на дельтаплане над озером, закат…"></textarea>
     <div class="prompt-counter">
@@ -156,8 +268,11 @@ input[type=file]{display:none}
       </div>
       <div class="field">
         <label>&nbsp;</label>
-        <div class="toggle" style="margin-top:0;height:46px">
-          <span>🎧 Звук</span>
+        <div class="toggle" style="height:44px">
+          <span>
+            <svg viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0116 0v2"/><path d="M4 14v3a2 2 0 002 2h1v-5H6a2 2 0 00-2 2zM20 14v3a2 2 0 01-2 2h-1v-5h1a2 2 0 012 2z"/></svg>
+            Звук
+          </span>
           <input type="checkbox" id="audioOut" checked>
         </div>
       </div>
@@ -168,14 +283,20 @@ input[type=file]{display:none}
       <b id="priceLine">$0.70</b>
     </div>
 
-    <button class="primary" id="start">🚀 Создать видео</button>
+    <button class="primary" id="start">
+      <svg viewBox="0 0 24 24"><path d="M5 12l14-7-5 14-3.5-6-5.5-1z"/></svg>
+      Создать видео
+    </button>
     <div class="meter" id="meter"><div id="bar"></div></div>
     <div class="status" id="status"></div>
   </section>
 
-  <section class="card">
-    <div style="display:flex;justify-content:space-between;align-items:center">
-      <span class="label" style="margin:0">История</span>
+  <section class="card rise">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+      <span class="label" style="margin:0">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        История
+      </span>
       <span class="pill" id="historyCount">0</span>
     </div>
     <div class="history" id="history">
@@ -183,6 +304,8 @@ input[type=file]{display:none}
     </div>
   </section>
 </main>
+
+<div class="toast" id="toast"></div>
 
 <script>
 (() => {
@@ -215,9 +338,36 @@ input[type=file]{display:none}
   const promptInput = $('prompt');
   const promptCount = $('promptCount');
   const priceLine = $('priceLine');
+  const toastEl = $('toast');
 
   let prices = { "480P": 0.068, "720P": 0.14, "1080P": 0.28 };
+  let upscaleEnabled = false;
 
+  // ---------- helpers
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => toastEl.classList.remove('show'), 3200);
+  }
+
+  function haptic(kind = 'success') {
+    try { tg?.HapticFeedback?.notificationOccurred?.(kind); } catch (e) {}
+  }
+
+  function fmtTime(sec) {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
+
+  // ---------- форма
   function recalcPrice() {
     const res = $('resolution').value || '720P';
     const sec = Number(durInput.value) || 5;
@@ -247,12 +397,7 @@ input[type=file]{display:none}
       : '';
   });
 
-  function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, c => ({
-      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-    }[c]));
-  }
-
+  // ---------- init
   async function init() {
     const r = await api('/api/me');
     if (!r.ok) {
@@ -265,6 +410,7 @@ input[type=file]{display:none}
 
     const me = await r.json();
     if (me.prices) prices = me.prices;
+    upscaleEnabled = !!me.upscale_enabled;
 
     $('userLine').textContent =
       `Привет, ${me.first_name || 'друг'}! · ${me.jobs_count} видео · ≈ $${me.spent_usd.toFixed(2)}`;
@@ -286,6 +432,7 @@ input[type=file]{display:none}
     loadHistory();
   }
 
+  // ---------- история
   async function loadHistory() {
     const r = await api('/api/tasks');
     if (!r.ok) return;
@@ -299,23 +446,81 @@ input[type=file]{display:none}
       return;
     }
 
-    box.innerHTML = items.map(it => {
+    box.innerHTML = items.map((it, idx) => {
       const date = new Date(it.created_at * 1000).toLocaleString('ru-RU');
       const video = it.video_url
         ? `<video controls playsinline preload="metadata" src="${it.video_url}"></video>`
         : '';
       const err = it.status === 'failed' && it.error
-        ? `<div class="item-meta" style="color:#ff8e9b">${escapeHtml(it.error)}</div>`
+        ? `<div class="item-meta" style="color:#ff8e9b;margin-top:4px">${escapeHtml(it.error)}</div>`
         : '';
-      return `<div class="item">${video}
+
+      const upscaleBtns = (it.status === 'done' && upscaleEnabled)
+        ? `<div class="actions">
+             <button class="btn-sm gold" data-up="${it.id}" data-target="1080p">
+               <svg viewBox="0 0 24 24"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/></svg>
+               Улучшить до 1080p
+             </button>
+             <button class="btn-sm gold" data-up="${it.id}" data-target="2160p">
+               <svg viewBox="0 0 24 24"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/></svg>
+               до 4K
+             </button>
+             <button class="btn-sm" data-repeat="${it.id}">
+               <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0113.7-5.6L20 9M20 12a8 8 0 01-13.7 5.6L4 15"/><path d="M20 4v5h-5M4 20v-5h5"/></svg>
+               Повторить
+             </button>
+           </div>` : '';
+
+      const ups = (it.upscales || []).map(u => {
+        const okBlock = u.video_url
+          ? `<video controls playsinline preload="metadata" src="${u.video_url}"></video>`
+          : '';
+        const st = u.status === 'done' ? ''
+          : u.status === 'failed'
+            ? `<span style="color:#ff8e9b">${escapeHtml(u.error || 'ошибка')}</span>`
+            : `<span style="display:inline-flex;align-items:center;gap:6px"><span class="dot-spin"></span>улучшаем…</span>`;
+        return `<div class="up-item">
+            ${okBlock}
+            <div class="up-item-bar">
+              <span class="tag">
+                <svg viewBox="0 0 24 24"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/></svg>
+                ${escapeHtml(u.target)}
+              </span>
+              ${st}
+            </div>
+          </div>`;
+      }).join('');
+
+      return `<div class="item" style="animation-delay:${Math.min(idx * 40, 240)}ms">${video}
         <div class="item-body">
           <div class="item-title">${escapeHtml((it.prompt || 'Без промпта').slice(0, 160))}</div>
           <div class="item-meta">${date} · ${it.duration}с · ${it.resolution} · $${Number(it.price_usd).toFixed(2)} · ${it.status}</div>
           ${err}
+          ${upscaleBtns}
+          ${ups ? `<div class="upscale-list">${ups}</div>` : ''}
         </div></div>`;
     }).join('');
+
+    box.querySelectorAll('[data-up]').forEach(b => {
+      b.addEventListener('click', () => startUpscale(b.dataset.up, b.dataset.target, b));
+    });
+    box.querySelectorAll('[data-repeat]').forEach(b => {
+      b.addEventListener('click', () => {
+        const item = items.find(x => x.id === b.dataset.repeat);
+        if (!item) return;
+        promptInput.value = item.prompt || '';
+        promptCount.textContent = promptInput.value.length;
+        durInput.value = item.duration;
+        durVal.textContent = item.duration;
+        $('resolution').value = item.resolution;
+        recalcPrice();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        toast('Параметры подставлены — нажми «Создать видео»');
+      });
+    });
   }
 
+  // ---------- создание видео
   startBtn.addEventListener('click', async () => {
     const photos = [...(photosInput.files || [])];
     const audios = [...(audiosInput.files || [])];
@@ -323,14 +528,14 @@ input[type=file]{display:none}
 
     if (!photos.length && !prompt) {
       statusEl.textContent = 'Нужно фото или промпт';
-      tg?.HapticFeedback?.notificationOccurred?.('error');
+      haptic('error');
       return;
     }
 
     startBtn.disabled = true;
     meter.style.display = 'block';
     bar.style.width = '0%';
-    statusEl.textContent = 'Отправляем файлы…';
+    statusEl.innerHTML = '<span class="dot-spin"></span>Отправляем файлы…';
 
     const fd = new FormData();
     photos.forEach(f => fd.append('photos', f));
@@ -349,26 +554,29 @@ input[type=file]{display:none}
       }
 
       const task = await r.json();
-      statusEl.textContent = `Задача создана (≈ $${task.price_usd}). Ждём…`;
+      statusEl.innerHTML = `<span class="dot-spin"></span>Задача принята (≈ $${task.price_usd}). Ждём…`;
       pollTask(task.id);
     } catch (e) {
       statusEl.textContent = e.message;
       startBtn.disabled = false;
-      tg?.HapticFeedback?.notificationOccurred?.('error');
+      haptic('error');
     }
   });
 
   async function pollTask(id) {
+    const startedAt = Date.now();
     for (;;) {
       try {
         const r = await api('/api/tasks/' + id);
         const t = await r.json();
+        const elapsed = Math.floor((Date.now() - startedAt) / 1000);
 
         if (t.status === 'done') {
           bar.style.width = '100%';
           statusEl.textContent = '✅ Готово — видео в истории ниже';
           startBtn.disabled = false;
-          tg?.HapticFeedback?.notificationOccurred?.('success');
+          haptic('success');
+          toast('Видео готово 🎬');
           loadHistory();
           return;
         }
@@ -376,18 +584,72 @@ input[type=file]{display:none}
         if (t.status === 'failed') {
           statusEl.textContent = '❌ ' + (t.error || 'ошибка');
           startBtn.disabled = false;
-          tg?.HapticFeedback?.notificationOccurred?.('error');
+          haptic('error');
           loadHistory();
           return;
         }
 
-        bar.style.width = (t.status === 'running' ? 55 : 20) + '%';
-        statusEl.textContent = t.status === 'running'
-          ? 'Генерируем видео… (обычно 1–3 минуты)'
-          : 'В очереди…';
+        // плавный прогресс: растёт до ~88% и замирает
+        const progress = t.status === 'running'
+          ? Math.min(88, 12 + elapsed * 1.6)
+          : Math.min(20, 5 + elapsed * 0.8);
+        bar.style.width = progress + '%';
+
+        statusEl.innerHTML = `<span class="dot-spin"></span>` +
+          (t.status === 'running' ? 'Генерируем видео…' : 'В очереди…') +
+          ` <span class="clock" style="margin-left:auto">${fmtTime(elapsed)}</span>`;
       } catch (e) {}
 
       await new Promise(res => setTimeout(res, 3000));
+    }
+  }
+
+  // ---------- апскейл
+  async function startUpscale(jobId, target, btn) {
+    btn.disabled = true;
+    try {
+      const fd = new FormData();
+      fd.append('target', target);
+      const r = await api(`/api/tasks/${jobId}/upscale`, { method: 'POST', body: fd });
+      if (!r.ok) {
+        let detail = 'Ошибка ' + r.status;
+        try { detail = (await r.json()).detail || detail; } catch (e) {}
+        throw new Error(detail);
+      }
+      const up = await r.json();
+      toast(`Апскейл до ${target} запущен (≈ $${up.price_usd})`);
+      loadHistory();
+      pollUpscale(up.id);
+    } catch (e) {
+      toast(e.message);
+      btn.disabled = false;
+    }
+  }
+
+  async function pollUpscale(uid) {
+    const startedAt = Date.now();
+    for (;;) {
+      try {
+        const r = await api('/api/upscales/' + uid);
+        if (!r.ok) return;
+        const t = await r.json();
+        const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+
+        if (t.status === 'done') {
+          toast(`✨ Готово: ${t.target}`);
+          haptic('success');
+          loadHistory();
+          return;
+        }
+        if (t.status === 'failed') {
+          toast('Апскейл: ' + (t.error || 'ошибка'));
+          haptic('error');
+          loadHistory();
+          return;
+        }
+        if (elapsed % 10 === 0) loadHistory();
+      } catch (e) {}
+      await new Promise(res => setTimeout(res, 4000));
     }
   }
 
