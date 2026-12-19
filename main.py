@@ -41,6 +41,11 @@ WORKSPACE_ID = os.getenv("ALIBABA_WORKSPACE_ID", "").strip()
 REGION = os.getenv("ALIBABA_REGION", "ap-southeast-1").strip()
 MODEL = os.getenv("HAPPYWAN_MODEL", "happywan-prime").strip()
 
+FAL_KEY = os.getenv("FAL_KEY", "").strip()
+FAL_QUEUE = "https://queue.fal.run"
+FAL_MODEL = "fal-ai/seedvr/upscale/video"
+FAL_STORAGE_INITIATE = "https://rest.alpha.fal.ai/storage/upload/initiate"
+
 PUBLIC_URL = (
     os.getenv("PUBLIC_URL", "").strip().rstrip("/")
     or (f"https://{os.environ['RAILWAY_PUBLIC_DOMAIN']}"
@@ -63,14 +68,22 @@ MAX_TOTAL_BYTES = int(os.getenv("MAX_TOTAL_BYTES", str(60 * 1024 * 1024)))
 MAX_FILES = int(os.getenv("MAX_FILES", "10"))
 MAX_AUTH_AGE = 24 * 60 * 60
 
-# длительность — любой диапазон от MIN до MAX (ползунок в приложении)
 MIN_DURATION = 2
 MAX_DURATION = 45
-# лимит длины промпта (как у HappyWan)
 MAX_PROMPT_CHARS = int(os.getenv("MAX_PROMPT_CHARS", "20000"))
 
-POLL_SECONDS = 15          # как часто спрашиваем Alibaba о готовности
-POLL_ATTEMPTS = 240        # ~1 час максимум
+POLL_SECONDS = 15
+POLL_ATTEMPTS = 240
+
+# апскейл
+UPSCALE_POLL_SECONDS = 10
+UPSCALE_POLL_ATTEMPTS = 180
+UPSCALE_TARGETS = {"1080p": "1080p", "1440p": "1440p", "2160p": "2160p"}
+UPSCALE_MP_PRICE = 0.001          # $ за мегапиксель (SeedVR2)
+UPSCALE_DEFAULT_FPS = 24          # для оценки цены, если ffprobe недоступен
+
+CLEANUP_AGE_DAYS = int(os.getenv("CLEANUP_AGE_DAYS", "7"))
+CLEANUP_INTERVAL_SECONDS = 3600
 
 RESOLUTIONS = ["480P", "720P", "1080P"]
 PRICE_PER_SECOND = {"480P": 0.068, "720P": 0.14, "1080P": 0.28}
@@ -129,10 +142,29 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_media_job ON media(job_id);
         """)
 
-        # миграция для старой базы без колонки price_usd
         cols = {r["name"] for r in c.execute("PRAGMA table_info(jobs)").fetchall()}
         if "price_usd" not in cols:
             c.execute("ALTER TABLE jobs ADD COLUMN price_usd REAL NOT NULL DEFAULT 0")
+
+        # --- новые таблицы для апскейла
+        c.executescript("""
+            CREATE TABLE IF NOT EXISTS upscales (
+                id TEXT PRIMARY KEY,
+                job_id TEXT NOT NULL,
+                user_id INTEGER NOT NULL,
+                target TEXT NOT NULL,
+                status TEXT NOT NULL,
+                request_id TEXT,
+                status_url TEXT,
+                response_url TEXT,
+                video_file TEXT,
+                error TEXT,
+                price_usd REAL NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_upscales_job ON upscales(job_id, created_at DESC);
+        """)
 
 
 def fail_job(job_id: str, error: str) -> None:
@@ -140,6 +172,14 @@ def fail_job(job_id: str, error: str) -> None:
         c.execute(
             "UPDATE jobs SET status='failed', error=?, updated_at=? WHERE id=?",
             (error[:1000], int(time.time()), job_id),
+        )
+
+
+def fail_upscale(upscale_id: str, error: str) -> None:
+    with db() as c:
+        c.execute(
+            "UPDATE upscales SET status='failed', error=?, updated_at=? WHERE id=?",
+            (error[:1000], int(time.time()), upscale_id),
         )
 
 
@@ -186,7 +226,7 @@ def telegram_user(
     return user
 
 
-# ---------------------------------------------------------------- подписанные ссылки на видео
+# ---------------------------------------------------------------- подписанные ссылки
 
 def sign_video(job_id: str, user_id: int, ttl: int = 6 * 3600) -> str:
     expires = int(time.time()) + ttl
@@ -195,7 +235,44 @@ def sign_video(job_id: str, user_id: int, ttl: int = 6 * 3600) -> str:
     return f"{expires}.{sig}"
 
 
-# ---------------------------------------------------------------- обработка задачи
+def sign_upscale(uid: str, user_id: int, ttl: int = 6 * 3600) -> str:
+    expires = int(time.time()) + ttl
+    msg = f"up:{uid}:{user_id}:{expires}".encode()
+    sig = hmac.new(MEDIA_SECRET, msg, hashlib.sha256).hexdigest()
+    return f"{expires}.{sig}"
+
+
+def check_video_token(job_id: str, user_id: int, token: str) -> None:
+    try:
+        exp_s, sig = token.split(".", 1)
+        expires = int(exp_s)
+    except Exception:
+        raise HTTPException(403, "Нет токена")
+    if expires < int(time.time()):
+        raise HTTPException(403, "Ссылка истекла — обнови страницу")
+    expected = hmac.new(
+        MEDIA_SECRET, f"{job_id}:{user_id}:{expires}".encode(), hashlib.sha256
+    ).hexdigest()
+    if not hmac.compare_digest(expected, sig):
+        raise HTTPException(403, "Неверная подпись")
+
+
+def check_upscale_token(uid: str, user_id: int, token: str) -> None:
+    try:
+        exp_s, sig = token.split(".", 1)
+        expires = int(exp_s)
+    except Exception:
+        raise HTTPException(403, "Нет токена")
+    if expires < int(time.time()):
+        raise HTTPException(403, "Ссылка истекла — обнови страницу")
+    expected = hmac.new(
+        MEDIA_SECRET, f"up:{uid}:{user_id}:{expires}".encode(), hashlib.sha256
+    ).hexdigest()
+    if not hmac.compare_digest(expected, sig):
+        raise HTTPException(403, "Неверная подпись")
+
+
+# ---------------------------------------------------------------- генерация видео (Alibaba)
 
 def load_media_b64(job_id: str) -> list[dict]:
     media = []
@@ -322,16 +399,7 @@ async def process_job(job_id: str) -> None:
             video_file = VIDEO_DIR / f"{job_id}.mp4"
             video_file.write_bytes(vr.content)
 
-        # уведомление в Telegram (если не получилось — не критично)
-        if bot_instance is not None:
-            try:
-                await bot_instance.send_video(
-                    chat_id=job["user_id"],
-                    video=BufferedInputFile(video_file.read_bytes(), filename="video.mp4"),
-                    caption="🎬 Ваше видео готово",
-                )
-            except Exception as exc:
-                print("telegram send_video failed:", exc)
+        await notify_video(job["user_id"], video_file, "🎬 Ваше видео готово")
 
         with db() as c:
             c.execute(
@@ -343,11 +411,276 @@ async def process_job(job_id: str) -> None:
         fail_job(job_id, str(exc))
 
 
+async def notify_video(chat_id: int, video_file: Path, caption: str) -> None:
+    """Отправка видео в чат. Если файл > 45 MB — не падаем, просто пропускаем."""
+    if bot_instance is None:
+        return
+    try:
+        size = video_file.stat().st_size
+        if size > 45 * 1024 * 1024:
+            print(f"video too big for Telegram chat ({size} bytes): {video_file.name}")
+            return
+        await bot_instance.send_video(
+            chat_id=chat_id,
+            video=BufferedInputFile(video_file.read_bytes(), filename=video_file.name),
+            caption=caption,
+        )
+    except Exception as exc:
+        print("telegram send_video failed:", exc)
+
+
+# ---------------------------------------------------------------- апскейл (fal.ai SeedVR2)
+
+def fal_auth() -> dict:
+    return {"Authorization": f"Key {FAL_KEY}"}
+
+
+async def fal_upload_video(client: httpx.AsyncClient, path: Path) -> str:
+    """Залить файл в fal Storage, вернуть публичный URL."""
+    filename = path.name
+    init = await client.post(
+        FAL_STORAGE_INITIATE,
+        headers=fal_auth(),
+        json={"file_name": filename, "content_type": "video/mp4"},
+    )
+    if init.status_code >= 400:
+        raise RuntimeError(f"fal storage {init.status_code}: {init.text[:300]}")
+
+    data = init.json()
+    upload_url = data.get("upload_url")
+    file_url = data.get("file_url")
+    if not upload_url or not file_url:
+        raise RuntimeError(f"fal storage: неожиданный ответ {data}")
+
+    put = await client.put(
+        upload_url,
+        content=path.read_bytes(),
+        headers={"Content-Type": "video/mp4"},
+        timeout=600,
+    )
+    if put.status_code >= 400:
+        raise RuntimeError(f"fal storage upload {put.status_code}: {put.text[:300]}")
+
+    return file_url
+
+
+def estimate_upscale_price(target: str, seconds: int, fps: int = UPSCALE_DEFAULT_FPS) -> float:
+    width, height = {
+        "1080p": (1920, 1080),
+        "1440p": (2560, 1440),
+        "2160p": (3840, 2160),
+    }[target]
+    frames = max(1, int(seconds * fps))
+    price = (width * height * frames) / 1_000_000 * UPSCALE_MP_PRICE
+    return round(price, 2)
+
+
+async def process_upscale(upscale_id: str) -> None:
+    with db() as c:
+        row = c.execute("SELECT * FROM upscales WHERE id=?", (upscale_id,)).fetchone()
+        job_row = (
+            c.execute("SELECT * FROM jobs WHERE id=?", (row["job_id"],)).fetchone()
+            if row else None
+        )
+
+    if not row or not job_row:
+        return
+    up = dict(row)
+    job = dict(job_row)
+
+    if up["status"] in ("done", "failed"):
+        return
+
+    if not FAL_KEY:
+        fail_upscale(upscale_id, "Апскейл не настроен: нет FAL_KEY")
+        return
+
+    source = VIDEO_DIR / (job["video_file"] or "")
+    if not source.is_file():
+        fail_upscale(upscale_id, "Исходное видео не найдено")
+        return
+
+    with db() as c:
+        c.execute(
+            "UPDATE upscales SET status='running', updated_at=? WHERE id=?",
+            (int(time.time()), upscale_id),
+        )
+
+    try:
+        async with httpx.AsyncClient(timeout=600) as client:
+            status_url = up.get("status_url")
+            response_url = up.get("response_url")
+
+            if not status_url:
+                file_url = await fal_upload_video(client, source)
+
+                payload = {
+                    "video_url": file_url,
+                    "upscale_mode": "target",
+                    "target_resolution": up["target"],
+                    "output_format": "X264 (.mp4)",
+                    "output_quality": "high",
+                    "output_write_mode": "balanced",
+                }
+
+                pr = await client.post(
+                    f"{FAL_QUEUE}/{FAL_MODEL}",
+                    headers={**fal_auth(), "Content-Type": "application/json"},
+                    json=payload,
+                )
+                if pr.status_code >= 400:
+                    raise RuntimeError(f"fal {pr.status_code}: {pr.text[:500]}")
+
+                sent = pr.json()
+                request_id = sent.get("request_id")
+                status_url = sent.get("status_url")
+                response_url = sent.get("response_url")
+
+                if not status_url:
+                    raise RuntimeError(f"fal: неожиданный ответ {sent}")
+
+                with db() as c:
+                    c.execute(
+                        "UPDATE upscales SET request_id=?, status_url=?, response_url=?, "
+                        "updated_at=? WHERE id=?",
+                        (request_id, status_url, response_url,
+                         int(time.time()), upscale_id),
+                    )
+
+            completed = False
+            for _ in range(UPSCALE_POLL_ATTEMPTS):
+                await asyncio.sleep(UPSCALE_POLL_SECONDS)
+                st = await client.get(status_url, headers=fal_auth())
+                if st.status_code >= 400:
+                    raise RuntimeError(f"fal poll {st.status_code}: {st.text[:300]}")
+                if st.json().get("status") == "COMPLETED":
+                    completed = True
+                    break
+
+            if not completed:
+                raise RuntimeError("fal: апскейл не завершился за отведённое время")
+
+            rr = await client.get(response_url, headers=fal_auth())
+            if rr.status_code >= 400:
+                raise RuntimeError(f"fal result {rr.status_code}: {rr.text[:300]}")
+
+            result = rr.json()
+            video_obj = result.get("video") or {}
+            out_url = video_obj.get("url")
+            if not out_url:
+                raise RuntimeError(f"fal: нет ссылки на результат {result}")
+
+            vr = await client.get(out_url, timeout=600)
+            vr.raise_for_status()
+            out_file = VIDEO_DIR / f"{upscale_id}.mp4"
+            out_file.write_bytes(vr.content)
+
+        await notify_video(job["user_id"], out_file, f"✨ Видео улучшено до {up['target']}")
+
+        with db() as c:
+            c.execute(
+                "UPDATE upscales SET status='done', video_file=?, error=NULL, "
+                "updated_at=? WHERE id=?",
+                (out_file.name, int(time.time()), upscale_id),
+            )
+
+    except Exception as exc:
+        fail_upscale(upscale_id, str(exc))
+
+
+# ---------------------------------------------------------------- автоочистка
+
+def cleanup_old_files() -> dict:
+    """Удалить файлы старше CLEANUP_AGE_DAYS и подчистить базу."""
+    cutoff = time.time() - CLEANUP_AGE_DAYS * 86400
+    removed_files = 0
+    removed_upscales = 0
+    removed_jobs = 0
+
+    # 1) видео-файлы апскейлов старше cutoff
+    with db() as c:
+        old_up = c.execute(
+            "SELECT id, video_file FROM upscales WHERE status='done' AND created_at < ?",
+            (int(cutoff),),
+        ).fetchall()
+    for r in old_up:
+        if r["video_file"]:
+            p = VIDEO_DIR / r["video_file"]
+            if p.is_file():
+                p.unlink(missing_ok=True)
+                removed_files += 1
+        removed_upscales += 1
+
+    if removed_upscales:
+        with db() as c:
+            c.execute(
+                "DELETE FROM upscales WHERE status='done' AND created_at < ?",
+                (int(cutoff),),
+            )
+
+    # 2) старые джобы + их загрузки
+    with db() as c:
+        old_jobs = c.execute(
+            "SELECT id, video_file FROM jobs WHERE created_at < ?",
+            (int(cutoff),),
+        ).fetchall()
+
+    for r in old_jobs:
+        jid = r["id"]
+        if r["video_file"]:
+            p = VIDEO_DIR / r["video_file"]
+            if p.is_file():
+                p.unlink(missing_ok=True)
+                removed_files += 1
+        upload_dir = UPLOAD_DIR / jid
+        if upload_dir.is_dir():
+            for f in upload_dir.iterdir():
+                if f.is_file():
+                    f.unlink(missing_ok=True)
+                    removed_files += 1
+            with suppress(OSError):
+                upload_dir.rmdir()
+
+    if old_jobs:
+        ids = [r["id"] for r in old_jobs]
+        placeholders = ",".join("?" * len(ids))
+        with db() as c:
+            c.execute(f"DELETE FROM media WHERE job_id IN ({placeholders})", ids)
+            c.execute(f"DELETE FROM jobs WHERE id IN ({placeholders})", ids)
+        removed_jobs = len(ids)
+
+    if removed_files or removed_jobs or removed_upscales:
+        print(
+            f"[cleanup] files={removed_files} jobs={removed_jobs} "
+            f"upscales={removed_upscales}"
+        )
+
+    return {
+        "files": removed_files,
+        "jobs": removed_jobs,
+        "upscales": removed_upscales,
+    }
+
+
+async def cleanup_loop() -> None:
+    while True:
+        try:
+            cleanup_old_files()
+        except Exception as exc:
+            print("cleanup error:", exc)
+        await asyncio.sleep(CLEANUP_INTERVAL_SECONDS)
+
+
+# ---------------------------------------------------------------- воркеры
+
 async def worker_loop(q: asyncio.Queue) -> None:
     while True:
-        job_id = await q.get()
+        item = await q.get()
         try:
-            await process_job(job_id)
+            if isinstance(item, tuple):
+                await process_upscale(item[1])
+            else:
+                await process_job(item)
         except Exception as exc:
             print("worker error:", exc)
         finally:
@@ -421,16 +754,26 @@ async def lifespan(app: FastAPI):
     queue = asyncio.Queue()
 
     with db() as c:
-        pending = [
+        pending_jobs = [
             r["id"] for r in c.execute(
                 "SELECT id FROM jobs WHERE status IN ('queued','running') "
                 "ORDER BY created_at"
             ).fetchall()
         ]
+        pending_ups = [
+            r["id"] for r in c.execute(
+                "SELECT id FROM upscales WHERE status IN ('queued','running') "
+                "ORDER BY created_at"
+            ).fetchall()
+        ]
 
     worker_task = asyncio.create_task(worker_loop(queue), name="worker")
-    for jid in pending:
+    cleanup_task = asyncio.create_task(cleanup_loop(), name="cleanup")
+
+    for jid in pending_jobs:
         queue.put_nowait(jid)
+    for uid_ in pending_ups:
+        queue.put_nowait(("up", uid_))
 
     polling_task = None
     if BOT_TOKEN:
@@ -452,8 +795,11 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         worker_task.cancel()
+        cleanup_task.cancel()
         with suppress(asyncio.CancelledError):
             await worker_task
+        with suppress(asyncio.CancelledError):
+            await cleanup_task
 
         if polling_task is not None:
             await dp.stop_polling()
@@ -501,6 +847,8 @@ async def me(user: dict = Depends(telegram_user)):
         "max_prompt": MAX_PROMPT_CHARS,
         "jobs_count": row["n"],
         "spent_usd": round(row["s"], 2),
+        "upscale_enabled": bool(FAL_KEY),
+        "upscale_targets": list(UPSCALE_TARGETS.keys()),
     }
 
 
@@ -602,6 +950,26 @@ async def list_tasks(user: dict = Depends(telegram_user)):
             "WHERE user_id=? ORDER BY created_at DESC LIMIT 50",
             (uid,),
         ).fetchall()
+        ups = c.execute(
+            "SELECT u.* FROM upscales u JOIN jobs j ON j.id=u.job_id "
+            "WHERE u.user_id=? ORDER BY u.created_at DESC LIMIT 100",
+            (uid,),
+        ).fetchall()
+
+    ups_by_job: dict[str, list[dict]] = {}
+    for u in ups:
+        ups_by_job.setdefault(u["job_id"], []).append({
+            "id": u["id"],
+            "target": u["target"],
+            "status": u["status"],
+            "error": u["error"],
+            "price_usd": u["price_usd"],
+            "created_at": u["created_at"],
+            "video_url": (
+                f"/api/upscales/{u['id']}/video?token={sign_upscale(u['id'], uid)}"
+                if u["video_file"] else None
+            ),
+        })
 
     out = []
     for r in rows:
@@ -619,6 +987,7 @@ async def list_tasks(user: dict = Depends(telegram_user)):
                 f"/api/tasks/{r['id']}/video?token={sign_video(r['id'], uid)}"
                 if r["video_file"] else None
             ),
+            "upscales": ups_by_job.get(r["id"], []),
         })
     return out
 
@@ -652,17 +1021,6 @@ async def get_task(job_id: str, user: dict = Depends(telegram_user)):
 
 @app.get("/api/tasks/{job_id}/video")
 async def get_video(job_id: str, token: str = ""):
-    # <video src="..."> не умеет слать заголовки, поэтому здесь короткая
-    # подписанная ссылка (?token=...), которую выдаёт только /api/tasks.
-    try:
-        exp_s, sig = token.split(".", 1)
-        expires = int(exp_s)
-    except Exception:
-        raise HTTPException(403, "Нет токена")
-
-    if expires < int(time.time()):
-        raise HTTPException(403, "Ссылка истекла — обнови страницу")
-
     with db() as c:
         r = c.execute(
             "SELECT user_id, video_file, status FROM jobs WHERE id=?", (job_id,)
@@ -671,13 +1029,102 @@ async def get_video(job_id: str, token: str = ""):
     if not r or r["status"] != "done" or not r["video_file"]:
         raise HTTPException(404, "Видео не найдено")
 
-    expected = hmac.new(
-        MEDIA_SECRET,
-        f"{job_id}:{r['user_id']}:{expires}".encode(),
-        hashlib.sha256,
-    ).hexdigest()
-    if not hmac.compare_digest(expected, sig):
-        raise HTTPException(403, "Неверная подпись")
+    check_video_token(job_id, r["user_id"], token)
+
+    path = VIDEO_DIR / r["video_file"]
+    if not path.is_file():
+        raise HTTPException(404, "Файл отсутствует")
+
+    return FileResponse(path, media_type="video/mp4")
+
+
+@app.post("/api/tasks/{job_id}/upscale", status_code=202)
+async def create_upscale(
+    job_id: str,
+    user: dict = Depends(telegram_user),
+    target: str = Form("1080p"),
+):
+    uid = int(user["id"])
+
+    if not FAL_KEY:
+        raise HTTPException(503, "Апскейл не настроен: добавь FAL_KEY в Variables")
+    if target not in UPSCALE_TARGETS:
+        raise HTTPException(400, f"Недопустимая цель: {target}")
+
+    with db() as c:
+        r = c.execute(
+            "SELECT * FROM jobs WHERE id=? AND user_id=?", (job_id, uid)
+        ).fetchone()
+
+    if not r:
+        raise HTTPException(404, "Задача не найдена")
+    if r["status"] != "done" or not r["video_file"]:
+        raise HTTPException(400, "Видео ещё не готово")
+
+    # не даём создать второй апскейл на ту же цель одновременно
+    with db() as c:
+        exists = c.execute(
+            "SELECT id FROM upscales WHERE job_id=? AND target=? "
+            "AND status IN ('queued','running')",
+            (job_id, target),
+        ).fetchone()
+    if exists:
+        raise HTTPException(409, "Апскейл этого видео уже идёт")
+
+    upscale_id = os.urandom(16).hex()
+    price = estimate_upscale_price(target, int(r["duration"]))
+    now = int(time.time())
+
+    with db() as c:
+        c.execute(
+            "INSERT INTO upscales(id,job_id,user_id,target,status,price_usd,"
+            "created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+            (upscale_id, job_id, uid, target, "queued", price, now, now),
+        )
+
+    if queue is not None:
+        queue.put_nowait(("up", upscale_id))
+
+    return {"id": upscale_id, "status": "queued", "price_usd": price}
+
+
+@app.get("/api/upscales/{upscale_id}")
+async def get_upscale(upscale_id: str, user: dict = Depends(telegram_user)):
+    uid = int(user["id"])
+    with db() as c:
+        r = c.execute(
+            "SELECT * FROM upscales WHERE id=? AND user_id=?", (upscale_id, uid)
+        ).fetchone()
+    if not r:
+        raise HTTPException(404, "Апскейл не найден")
+
+    return {
+        "id": r["id"],
+        "job_id": r["job_id"],
+        "target": r["target"],
+        "status": r["status"],
+        "error": r["error"],
+        "price_usd": r["price_usd"],
+        "created_at": r["created_at"],
+        "video_url": (
+            f"/api/upscales/{r['id']}/video?token={sign_upscale(r['id'], uid)}"
+            if r["video_file"] else None
+        ),
+    }
+
+
+@app.get("/api/upscales/{upscale_id}/video")
+async def get_upscale_video(upscale_id: str, token: str = ""):
+    with db() as c:
+        r = c.execute(
+            "SELECT user_id, video_file, status FROM upscales WHERE id=?",
+            (upscale_id,),
+        ).fetchone()
+
+    if not r or r["status"] != "done" or not r["video_file"]:
+        raise HTTPException(404, "Видео не найдено")
+
+    check_upscale_token(upscale_id, r["user_id"], token)
 
     path = VIDEO_DIR / r["video_file"]
     if not path.is_file():
