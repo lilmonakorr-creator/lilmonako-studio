@@ -1,662 +1,376 @@
 <!doctype html>
 <html lang="ru">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Lilmonako Studio</title>
-<script src="https://telegram.org/js/telegram-web-app.js?65"></script>
-<style>
-:root{
-  color-scheme: dark;
-  --bg: var(--tg-theme-bg-color, #0b0c12);
-  --panel: var(--tg-theme-secondary-bg-color, #14161e);
-  --text: var(--tg-theme-text-color, #f3f4fa);
-  --hint: var(--tg-theme-hint-color, #8b91a6);
-  --accent: var(--tg-theme-button-color, #7c5cff);
-  --accent-text: var(--tg-theme-button-text-color, #fff);
-  --line: rgba(255,255,255,.075);
-  --glass: rgba(255,255,255,.045);
-  --radius: 20px;
-}
-*{box-sizing:border-box}
-html,body{margin:0}
-body{
-  background:
-    radial-gradient(900px 420px at 82% -8%, rgba(124,92,255,.22), transparent 62%),
-    radial-gradient(700px 380px at 8% 22%, rgba(56,189,248,.10), transparent 60%),
-    var(--bg);
-  color:var(--text);
-  font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;
-  -webkit-font-smoothing:antialiased;
-  padding:calc(18px + var(--tg-content-safe-area-inset-top,0px)) 0
-          calc(30px + var(--tg-content-safe-area-inset-bottom,0px));
-}
-main{width:min(100% - 28px,620px);margin:0 auto}
-
-@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-@keyframes pop{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
-@keyframes shimmer{0%{background-position:-200% 0}100%{background-position:200% 0}}
-.rise{animation:rise .45s cubic-bezier(.2,.7,.3,1) both}
-.card.rise:nth-child(1){animation-delay:.02s}
-.card.rise:nth-child(2){animation-delay:.07s}
-.card.rise:nth-child(3){animation-delay:.12s}
-
-header{display:flex;align-items:center;gap:12px;margin-bottom:18px}
-.logo{width:46px;height:46px;border-radius:15px;display:grid;place-items:center;
-  background:linear-gradient(140deg,#a855f7,#6366f1 60%,#38bdf8);
-  box-shadow:0 8px 26px rgba(124,92,255,.35), inset 0 1px 0 rgba(255,255,255,.35)}
-.logo svg{width:24px;height:24px;stroke:#fff;fill:none;stroke-width:1.8;
-  stroke-linecap:round;stroke-linejoin:round}
-h1{font-size:21px;margin:0;letter-spacing:-.45px}
-.sub{color:var(--hint);font-size:13px;margin-top:3px}
-
-.card{
-  position:relative;
-  background:linear-gradient(150deg,var(--glass),transparent 58%),var(--panel);
-  border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin:14px 0;
-  box-shadow:0 10px 30px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.045);
-}
-.label{font-weight:650;margin:0 0 10px;display:flex;align-items:center;gap:8px}
-.label svg{width:17px;height:17px;stroke:var(--accent);fill:none;stroke-width:1.8;
-  stroke-linecap:round;stroke-linejoin:round;flex:none}
-
-.drop{border:1px dashed rgba(255,255,255,.18);border-radius:14px;padding:16px;
-  display:grid;place-items:center;text-align:center;cursor:pointer;
-  background:rgba(255,255,255,.022);transition:border-color .2s,background .2s,
-  transform .12s;user-select:none}
-.drop:active{transform:scale(.985);background:rgba(255,255,255,.05)}
-.drop:hover{border-color:rgba(124,92,255,.55)}
-.drop svg{width:26px;height:26px;stroke:var(--hint);fill:none;stroke-width:1.6;
-  stroke-linecap:round;stroke-linejoin:round}
-.drop strong{display:block;margin-top:6px;font-weight:600}
-.drop small{color:var(--hint);display:block;margin-top:3px;font-size:12px}
-
-.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));
-  gap:8px;margin-top:10px}
-.thumbs img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:11px;
-  border:1px solid var(--line);animation:pop .25s ease both}
-
-textarea,select{width:100%;color:var(--text);background:rgba(0,0,0,.28);
-  border:1px solid var(--line);border-radius:12px;padding:12px;font:inherit;outline:none;
-  transition:border-color .2s,box-shadow .2s}
-textarea:focus,select:focus{border-color:rgba(124,92,255,.6);
-  box-shadow:0 0 0 3px rgba(124,92,255,.14)}
-textarea{min-height:100px;resize:vertical;line-height:1.5}
-
-.row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
-.field label{display:block;font-size:12px;color:var(--hint);margin-bottom:6px}
-
-.toggle{display:flex;justify-content:space-between;align-items:center;
-  padding:11px 12px;border:1px solid var(--line);border-radius:12px;
-  background:rgba(0,0,0,.18);font-size:14px}
-.toggle span{display:flex;align-items:center;gap:7px}
-.toggle svg{width:16px;height:16px;stroke:var(--hint);fill:none;stroke-width:1.7;
-  stroke-linecap:round;stroke-linejoin:round}
-input[type=checkbox]{accent-color:var(--accent);width:18px;height:18px}
-
-.slider-wrap{margin-top:16px}
-.slider-head{display:flex;justify-content:space-between;align-items:baseline;
-  font-size:12px;color:var(--hint);margin-bottom:6px}
-.slider-value{font-size:19px;font-weight:750;color:var(--text)}
-.slider-value small{font-size:12px;font-weight:400;color:var(--hint);margin-left:4px}
-input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:30px;
-  background:transparent;outline:none;margin:0}
-input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:99px;
-  background:rgba(255,255,255,.12)}
-input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;
-  width:26px;height:26px;border-radius:50%;margin-top:-9px;
-  background:linear-gradient(140deg,#a855f7,#6366f1);
-  border:2px solid #0b0c12;box-shadow:0 3px 12px rgba(124,92,255,.55)}
-input[type=range]::-moz-range-track{height:8px;border-radius:99px;
-  background:rgba(255,255,255,.12)}
-input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;
-  background:linear-gradient(140deg,#a855f7,#6366f1);border:2px solid #0b0c12}
-.slider-ticks{display:flex;justify-content:space-between;font-size:11px;
-  color:var(--hint);margin-top:2px}
-
-.price{margin-top:14px;padding:12px 14px;border-radius:13px;
-  background:linear-gradient(120deg,rgba(124,92,255,.14),rgba(56,189,248,.08));
-  border:1px solid rgba(124,92,255,.28);
-  display:flex;justify-content:space-between;align-items:center;font-size:13px}
-.price b{font-size:16px}
-
-.prompt-counter{display:flex;justify-content:space-between;font-size:11px;
-  color:var(--hint);margin-top:6px}
-
-button.primary{width:100%;border:0;border-radius:15px;padding:16px;margin-top:16px;
-  background:linear-gradient(140deg,#a855f7,#6366f1 70%,#38bdf8);
-  color:#fff;font:700 15px inherit;cursor:pointer;
-  display:flex;align-items:center;justify-content:center;gap:9px;
-  box-shadow:0 10px 26px rgba(124,92,255,.35);
-  transition:transform .12s,filter .2s}
-button.primary:active{transform:scale(.985)}
-button.primary:disabled{opacity:.5;cursor:wait;filter:saturate(.4)}
-button.primary svg{width:18px;height:18px;stroke:#fff;fill:none;stroke-width:1.9;
-  stroke-linecap:round;stroke-linejoin:round}
-
-.meter{height:8px;background:rgba(255,255,255,.08);border-radius:99px;
-  overflow:hidden;margin-top:14px;display:none}
-.meter>div{width:0;height:100%;border-radius:99px;
-  background:linear-gradient(90deg,#7c5cff,#38bdf8);
-  transition:width .9s linear}
-.progress-wrap{position:relative}
-
-.status{color:var(--hint);font-size:13px;margin-top:10px;min-height:18px;
-  display:flex;align-items:center;gap:8px}
-.status .clock{font-variant-numeric:tabular-nums;font-weight:600;color:var(--text)}
-.dot-spin{width:13px;height:13px;border-radius:50%;flex:none;
-  border:2px solid rgba(124,92,255,.25);border-top-color:#7c5cff;
-  animation:spin .8s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
-
-.history{display:grid;gap:12px;margin-top:14px}
-.item{background:var(--panel);border:1px solid var(--line);border-radius:16px;
-  overflow:hidden;animation:rise .4s cubic-bezier(.2,.7,.3,1) both;
-  transition:border-color .2s,transform .15s}
-.item:hover{border-color:rgba(255,255,255,.14);transform:translateY(-1px)}
-.item video{width:100%;display:block;background:#000;max-height:360px}
-.item-body{padding:12px 14px}
-.item-title{font-weight:600;margin:0 0 5px;word-break:break-word;font-size:14px}
-.item-meta{color:var(--hint);font-size:12px}
-.pill{display:inline-block;font-size:11px;padding:3px 9px;border-radius:99px;
-  background:rgba(124,92,255,.18);color:#c4b5fd;font-weight:600}
-.empty{color:var(--hint);text-align:center;padding:20px 4px;font-size:13px}
-
-.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
-.btn-sm{border:1px solid var(--line);background:rgba(255,255,255,.04);
-  color:var(--text);border-radius:11px;padding:9px 12px;font:600 12.5px inherit;
-  display:inline-flex;align-items:center;gap:6px;cursor:pointer;
-  transition:background .2s,border-color .2s,transform .12s}
-.btn-sm:active{transform:scale(.97)}
-.btn-sm:hover{background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.18)}
-.btn-sm:disabled{opacity:.45;cursor:wait}
-.btn-sm svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.9;
-  stroke-linecap:round;stroke-linejoin:round}
-.btn-sm.gold{border-color:rgba(234,179,8,.35);color:#fde68a;
-  background:rgba(234,179,8,.09)}
-.btn-sm.gold:hover{background:rgba(234,179,8,.16)}
-
-.upscale-list{display:grid;gap:8px;margin-top:12px}
-.up-item{border:1px solid var(--line);border-radius:12px;overflow:hidden;
-  background:rgba(0,0,0,.2)}
-.up-item video{width:100%;display:block;background:#000;max-height:320px}
-.up-item-bar{padding:8px 11px;font-size:12px;color:var(--hint);
-  display:flex;justify-content:space-between;align-items:center;gap:8px}
-.up-item-bar .tag{color:#fde68a;font-weight:600;display:flex;align-items:center;gap:5px}
-.up-item-bar .tag svg{width:13px;height:13px;stroke:currentColor;fill:none;
-  stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-
-.toast{position:fixed;left:50%;bottom:calc(22px + var(--tg-content-safe-area-inset-bottom,0px));
-  transform:translate(-50%,20px);opacity:0;pointer-events:none;
-  background:rgba(20,22,30,.96);border:1px solid var(--line);
-  border-radius:14px;padding:11px 16px;font-size:13px;font-weight:600;
-  box-shadow:0 14px 40px rgba(0,0,0,.5);
-  transition:opacity .28s,transform .28s;z-index:99;max-width:88vw;text-align:center}
-.toast.show{opacity:1;transform:translate(-50%,0)}
-
-input[type=file]{display:none}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Lilmonako Studio 2.0 — AI Video &amp; Nano Banana</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://telegram.org/js/telegram-web-app.js?65"></script>
+  <link rel="stylesheet" href="/static/app.css?v=2">
 </head>
-<body>
-<main>
-  <header>
-    <div class="logo">
-      <svg viewBox="0 0 24 24"><path d="M12 3l2.2 5.2L19.5 10l-4.4 3.1L16.6 19 12 16.1 7.4 19l1.5-5.9L4.5 10l5.3-1.8z"/></svg>
-    </div>
-    <div>
-      <h1>Lilmonako Studio</h1>
-      <div class="sub" id="userLine">Загружаем…</div>
-    </div>
-  </header>
+<body data-mode="video" data-mobile-view="create">
+  <div class="ambient" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+    <div class="grid-overlay"></div>
+  </div>
 
-  <section class="card rise">
-    <span class="label">
-      <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="8.5" cy="10.5" r="1.6"/><path d="M21 16l-5-4-6 6"/></svg>
-      1. Фото
-    </span>
-    <label class="drop" for="photos">
-      <div>
-        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-        <strong>Выберите фото</strong>
-        <small>можно несколько · JPG, PNG, WEBP</small>
-      </div>
-    </label>
-    <input id="photos" type="file" accept="image/*" multiple>
-    <div class="thumbs" id="thumbs"></div>
-
-    <div style="height:16px"></div>
-    <span class="label">
-      <svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>
-      2. Аудио (необязательно)
-    </span>
-    <label class="drop" for="audios">
-      <div>
-        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-        <strong>Выберите аудио</strong>
-        <small>MP3 или WAV</small>
-      </div>
-    </label>
-    <input id="audios" type="file" accept="audio/*" multiple>
-    <div class="status" id="audioInfo"></div>
-  </section>
-
-  <section class="card rise">
-    <label class="label" for="prompt">
-      <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h12M4 18h9"/></svg>
-      3. Опишите видео
-    </label>
-    <textarea id="prompt" maxlength="20000"
-      placeholder="Например: кот летит на дельтаплане над озером, закат…"></textarea>
-    <div class="prompt-counter">
-      <span>до 20 000 символов</span>
-      <span id="promptCount">0</span>
-    </div>
-
-    <div class="slider-wrap">
-      <div class="slider-head">
-        <span>Длительность</span>
-        <span class="slider-value"><span id="durVal">5</span><small>сек</small></span>
-      </div>
-      <input id="duration" type="range" min="2" max="45" step="1" value="5">
-      <div class="slider-ticks"><span>2</span><span>10</span><span>20</span><span>30</span><span>45</span></div>
-    </div>
-
-    <div class="row">
-      <div class="field">
-        <label for="resolution">Разрешение</label>
-        <select id="resolution"></select>
-      </div>
-      <div class="field">
-        <label>&nbsp;</label>
-        <div class="toggle" style="height:44px">
-          <span>
-            <svg viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0116 0v2"/><path d="M4 14v3a2 2 0 002 2h1v-5H6a2 2 0 00-2 2zM20 14v3a2 2 0 01-2 2h-1v-5h1a2 2 0 012 2z"/></svg>
-            Звук
-          </span>
-          <input type="checkbox" id="audioOut" checked>
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo-mark">
+          <svg viewBox="0 0 24 24"><path d="M12 2.8l2.3 5.5 5.7 1.7-4.6 3.5 1.5 5.9L12 16.2l-4.9 3.2 1.5-5.9L4 10l5.7-1.7z"/></svg>
+        </div>
+        <div class="brand-info">
+          <div class="brand-title">
+            <h1>Lilmonako Studio</h1>
+            <span class="ver-badge">2.0</span>
+          </div>
+          <div class="brand-sub" id="userLine">Подключаемся к студии…</div>
         </div>
       </div>
-    </div>
 
-    <div class="price">
-      <span>Примерная стоимость</span>
-      <b id="priceLine">$0.70</b>
-    </div>
+      <div class="topbar-right">
+        <div class="engine-pills" id="enginePills">
+          <span class="epill" id="epHappy"><span class="dot"></span>HappyWan</span>
+          <span class="epill" id="epBanana"><span class="dot"></span>Nano Banana</span>
+          <span class="epill" id="epDirector"><span class="dot"></span>Gemini AI</span>
+          <span class="epill" id="epUpscale"><span class="dot"></span>4K SeedVR2</span>
+        </div>
+        <div class="stat-chip" id="statChip" title="Сгенерировано видео + фото и примерный расход">0 · $0.00</div>
+        <button class="icon-btn" id="refreshBtn" title="Обновить галерею">
+          <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0113.7-5.6L20 9M20 12a8 8 0 01-13.7 5.6L4 15"/><path d="M20 4v5h-5M4 20v-5h5"/></svg>
+        </button>
+        <button class="icon-btn" id="logoutBtn" title="Выйти из веб-сессии" style="display:none">
+          <svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
+        </button>
+      </div>
+    </header>
 
-    <button class="primary" id="start">
-      <svg viewBox="0 0 24 24"><path d="M5 12l14-7-5 14-3.5-6-5.5-1z"/></svg>
-      Создать видео
-    </button>
-    <div class="meter" id="meter"><div id="bar"></div></div>
-    <div class="status" id="status"></div>
-  </section>
+    <!-- Main 2-Column Workspace -->
+    <div class="workspace">
+      <!-- Left: Studio Composer -->
+      <aside class="composer-col">
+        <div class="mode-switch" role="tablist">
+          <div class="mode-glider" aria-hidden="true"></div>
+          <button class="mode-btn active" data-set-mode="video" role="tab" aria-selected="true">
+            🎬 Видео <span class="tag-mini">HappyWan</span>
+          </button>
+          <button class="mode-btn" data-set-mode="image" role="tab" aria-selected="false">
+            🍌 Фото <span class="tag-mini">Nano Banana</span>
+          </button>
+        </div>
 
-  <section class="card rise">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
-      <span class="label" style="margin:0">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-        История
-      </span>
-      <span class="pill" id="historyCount">0</span>
-    </div>
-    <div class="history" id="history">
-      <div class="empty">Здесь появятся готовые видео</div>
-    </div>
-  </section>
-</main>
-
-<div class="toast" id="toast"></div>
-
-<script>
-(() => {
-  const tg = window.Telegram?.WebApp;
-  const $ = id => document.getElementById(id);
-
-  tg?.ready();
-  tg?.expand();
-  try {
-    tg?.setHeaderColor?.('bg_color');
-    tg?.setBackgroundColor?.('bg_color');
-  } catch (e) {}
-
-  const initData = tg?.initData || '';
-  const api = (path, opts = {}) => fetch(path, {
-    ...opts,
-    headers: { 'X-Telegram-Init-Data': initData, ...(opts.headers || {}) }
-  });
-
-  const photosInput = $('photos');
-  const audiosInput = $('audios');
-  const thumbs = $('thumbs');
-  const audioInfo = $('audioInfo');
-  const statusEl = $('status');
-  const meter = $('meter');
-  const bar = $('bar');
-  const startBtn = $('start');
-  const durInput = $('duration');
-  const durVal = $('durVal');
-  const promptInput = $('prompt');
-  const promptCount = $('promptCount');
-  const priceLine = $('priceLine');
-  const toastEl = $('toast');
-
-  let prices = { "480P": 0.068, "720P": 0.14, "1080P": 0.28 };
-  let upscaleEnabled = false;
-
-  // ---------- helpers
-  function toast(msg) {
-    toastEl.textContent = msg;
-    toastEl.classList.add('show');
-    clearTimeout(toast._t);
-    toast._t = setTimeout(() => toastEl.classList.remove('show'), 3200);
-  }
-
-  function haptic(kind = 'success') {
-    try { tg?.HapticFeedback?.notificationOccurred?.(kind); } catch (e) {}
-  }
-
-  function fmtTime(sec) {
-    const m = Math.floor(sec / 60);
-    const s = sec % 60;
-    return `${m}:${String(s).padStart(2, '0')}`;
-  }
-
-  function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, c => ({
-      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-    }[c]));
-  }
-
-  // ---------- форма
-  function recalcPrice() {
-    const res = $('resolution').value || '720P';
-    const sec = Number(durInput.value) || 5;
-    const price = (prices[res] ?? 0) * sec;
-    priceLine.textContent = '$' + price.toFixed(2);
-  }
-
-  durInput.addEventListener('input', () => {
-    durVal.textContent = durInput.value;
-    recalcPrice();
-  });
-
-  promptInput.addEventListener('input', () => {
-    promptCount.textContent = promptInput.value.length;
-  });
-
-  photosInput.addEventListener('change', () => {
-    const files = [...(photosInput.files || [])];
-    const urls = files.map(f => URL.createObjectURL(f));
-    thumbs.innerHTML = urls.map(u => `<img src="${u}" alt="">`).join('');
-  });
-
-  audiosInput.addEventListener('change', () => {
-    const files = [...(audiosInput.files || [])];
-    audioInfo.textContent = files.length
-      ? '🎵 ' + files.map(f => f.name).join(', ')
-      : '';
-  });
-
-  // ---------- init
-  async function init() {
-    const r = await api('/api/me');
-    if (!r.ok) {
-      $('userLine').textContent = r.status === 403
-        ? 'Доступ закрыт — попроси добавить твой ID'
-        : 'Ошибка авторизации';
-      startBtn.disabled = true;
-      return;
-    }
-
-    const me = await r.json();
-    if (me.prices) prices = me.prices;
-    upscaleEnabled = !!me.upscale_enabled;
-
-    $('userLine').textContent =
-      `Привет, ${me.first_name || 'друг'}! · ${me.jobs_count} видео · ≈ $${me.spent_usd.toFixed(2)}`;
-
-    if (me.min_duration) durInput.min = me.min_duration;
-    if (me.max_duration) durInput.max = me.max_duration;
-    durInput.value = Math.min(5, Number(durInput.max) || 45);
-    durVal.textContent = durInput.value;
-
-    if (me.max_prompt) promptInput.maxLength = me.max_prompt;
-
-    $('resolution').innerHTML = me.resolutions
-      .map(res => `<option value="${res}">${res} — $${me.prices[res].toFixed(2)}/сек</option>`)
-      .join('');
-    $('resolution').value = '720P';
-    $('resolution').addEventListener('change', recalcPrice);
-
-    recalcPrice();
-    loadHistory();
-  }
-
-  // ---------- история
-  async function loadHistory() {
-    const r = await api('/api/tasks');
-    if (!r.ok) return;
-    const items = await r.json();
-
-    $('historyCount').textContent = items.length;
-    const box = $('history');
-
-    if (!items.length) {
-      box.innerHTML = '<div class="empty">Здесь появятся готовые видео</div>';
-      return;
-    }
-
-    box.innerHTML = items.map((it, idx) => {
-      const date = new Date(it.created_at * 1000).toLocaleString('ru-RU');
-      const video = it.video_url
-        ? `<video controls playsinline preload="metadata" src="${it.video_url}"></video>`
-        : '';
-      const err = it.status === 'failed' && it.error
-        ? `<div class="item-meta" style="color:#ff8e9b;margin-top:4px">${escapeHtml(it.error)}</div>`
-        : '';
-
-      const upscaleBtns = (it.status === 'done' && upscaleEnabled)
-        ? `<div class="actions">
-             <button class="btn-sm gold" data-up="${it.id}" data-target="1080p">
-               <svg viewBox="0 0 24 24"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/></svg>
-               Улучшить до 1080p
-             </button>
-             <button class="btn-sm gold" data-up="${it.id}" data-target="2160p">
-               <svg viewBox="0 0 24 24"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/></svg>
-               до 4K
-             </button>
-             <button class="btn-sm" data-repeat="${it.id}">
-               <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0113.7-5.6L20 9M20 12a8 8 0 01-13.7 5.6L4 15"/><path d="M20 4v5h-5M4 20v-5h5"/></svg>
-               Повторить
-             </button>
-           </div>` : '';
-
-      const ups = (it.upscales || []).map(u => {
-        const okBlock = u.video_url
-          ? `<video controls playsinline preload="metadata" src="${u.video_url}"></video>`
-          : '';
-        const st = u.status === 'done' ? ''
-          : u.status === 'failed'
-            ? `<span style="color:#ff8e9b">${escapeHtml(u.error || 'ошибка')}</span>`
-            : `<span style="display:inline-flex;align-items:center;gap:6px"><span class="dot-spin"></span>улучшаем…</span>`;
-        return `<div class="up-item">
-            ${okBlock}
-            <div class="up-item-bar">
-              <span class="tag">
-                <svg viewBox="0 0 24 24"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/></svg>
-                ${escapeHtml(u.target)}
+        <!-- PANE 1: VIDEO (HappyWan) -->
+        <div class="pane active" id="paneVideo">
+          <section class="card">
+            <div class="sec-head">
+              <span class="label">
+                <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="8.5" cy="10.5" r="1.5"/><path d="M21 16l-5-4-6 6"/></svg>
+                Референсы и музыка
               </span>
-              ${st}
+              <span class="hint-pill">Drag &amp; Drop · Ctrl+V</span>
             </div>
-          </div>`;
-      }).join('');
 
-      return `<div class="item" style="animation-delay:${Math.min(idx * 40, 240)}ms">${video}
-        <div class="item-body">
-          <div class="item-title">${escapeHtml((it.prompt || 'Без промпта').slice(0, 160))}</div>
-          <div class="item-meta">${date} · ${it.duration}с · ${it.resolution} · $${Number(it.price_usd).toFixed(2)} · ${it.status}</div>
-          ${err}
-          ${upscaleBtns}
-          ${ups ? `<div class="upscale-list">${ups}</div>` : ''}
-        </div></div>`;
-    }).join('');
+            <label class="drop" id="videoPhotoDrop" for="videoPhotos">
+              <div class="drop-icon">
+                <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+              </div>
+              <div class="drop-text">
+                <strong>Добавить фото-кадры</strong>
+                <small>Перетащи с ПК, вставь Ctrl+V или выбери · JPG, PNG, WEBP</small>
+              </div>
+            </label>
+            <input id="videoPhotos" type="file" accept="image/*" multiple>
+            <div class="thumbs" id="videoThumbs"></div>
 
-    box.querySelectorAll('[data-up]').forEach(b => {
-      b.addEventListener('click', () => startUpscale(b.dataset.up, b.dataset.target, b));
-    });
-    box.querySelectorAll('[data-repeat]').forEach(b => {
-      b.addEventListener('click', () => {
-        const item = items.find(x => x.id === b.dataset.repeat);
-        if (!item) return;
-        promptInput.value = item.prompt || '';
-        promptCount.textContent = promptInput.value.length;
-        durInput.value = item.duration;
-        durVal.textContent = item.duration;
-        $('resolution').value = item.resolution;
-        recalcPrice();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        toast('Параметры подставлены — нажми «Создать видео»');
-      });
-    });
-  }
+            <div style="height:10px"></div>
 
-  // ---------- создание видео
-  startBtn.addEventListener('click', async () => {
-    const photos = [...(photosInput.files || [])];
-    const audios = [...(audiosInput.files || [])];
-    const prompt = promptInput.value.trim();
+            <label class="drop" id="videoAudioDrop" for="videoAudios">
+              <div class="drop-icon">
+                <svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>
+              </div>
+              <div class="drop-text">
+                <strong>Добавить трек / аудио (опционально)</strong>
+                <small>MP3 или WAV · с предпрослушиванием перед рендером</small>
+              </div>
+            </label>
+            <input id="videoAudios" type="file" accept="audio/*" multiple>
+            <div class="audio-list" id="videoAudioList"></div>
+          </section>
 
-    if (!photos.length && !prompt) {
-      statusEl.textContent = 'Нужно фото или промпт';
-      haptic('error');
-      return;
-    }
+          <section class="card">
+            <div class="sec-head">
+              <label class="label" for="videoPrompt">
+                <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h12M4 18h9"/></svg>
+                Сценарий и камера
+              </label>
+              <span class="hint-pill" id="videoPromptCount">0 / 20000</span>
+            </div>
 
-    startBtn.disabled = true;
-    meter.style.display = 'block';
-    bar.style.width = '0%';
-    statusEl.innerHTML = '<span class="dot-spin"></span>Отправляем файлы…';
+            <div class="prompt-box">
+              <textarea id="videoPrompt" maxlength="20000"
+                placeholder="Опиши сцену на русском или английском — например: неон ночного Токио, медленный наезд камеры, герой поворачивается к объективу…"></textarea>
+            </div>
 
-    const fd = new FormData();
-    photos.forEach(f => fd.append('photos', f));
-    audios.forEach(f => fd.append('audios', f));
-    fd.append('prompt', prompt);
-    fd.append('duration', durInput.value);
-    fd.append('resolution', $('resolution').value);
-    fd.append('audio', $('audioOut').checked ? '1' : '0');
+            <!-- AI Director (Gemini) -->
+            <div class="director-bar">
+              <div class="style-chips" data-style-group="video">
+                <button type="button" class="chip active" data-style="cinematic">🎥 Кино</button>
+                <button type="button" class="chip" data-style="music_video">🎵 Клип</button>
+                <button type="button" class="chip" data-style="commercial">💎 Реклама</button>
+                <button type="button" class="chip" data-style="anime">⚡ Аниме</button>
+                <button type="button" class="chip" data-style="surreal">🌀 Сюрреал</button>
+              </div>
+              <div class="director-actions">
+                <button type="button" class="btn-ai" id="aiEnhanceVideo">✨ Улучшить промпт (Gemini)</button>
+                <button type="button" class="btn-ai ghost" id="aiIdeasVideo">💡 3 идеи</button>
+                <button type="button" class="btn-ai ghost" id="undoVideoPrompt" style="display:none">↩ Вернуть</button>
+              </div>
+              <div class="director-tip" id="videoDirectorTip"></div>
+              <div class="ideas-list" id="videoIdeasList"></div>
+            </div>
 
-    try {
-      const r = await api('/api/tasks', { method: 'POST', body: fd });
-      if (!r.ok) {
-        let detail = 'Ошибка ' + r.status;
-        try { detail = (await r.json()).detail || detail; } catch (e) {}
-        throw new Error(detail);
-      }
+            <div class="slider-wrap">
+              <div class="slider-head">
+                <span>Длительность клипа</span>
+                <span class="slider-value"><span id="durVal">5</span><small>сек</small></span>
+              </div>
+              <input id="duration" type="range" min="2" max="45" step="1" value="5">
+              <div class="slider-ticks"><span>2с</span><span>10с</span><span>20с</span><span>30с</span><span>45с</span></div>
+            </div>
 
-      const task = await r.json();
-      statusEl.innerHTML = `<span class="dot-spin"></span>Задача принята (≈ $${task.price_usd}). Ждём…`;
-      pollTask(task.id);
-    } catch (e) {
-      statusEl.textContent = e.message;
-      startBtn.disabled = false;
-      haptic('error');
-    }
-  });
+            <div class="grid-2">
+              <div class="field">
+                <label>Разрешение</label>
+                <div class="seg-pills" id="resPills">
+                  <button type="button" class="seg-pill" data-res="480P">480P</button>
+                  <button type="button" class="seg-pill active" data-res="720P">720P</button>
+                  <button type="button" class="seg-pill" data-res="1080P">1080P</button>
+                </div>
+              </div>
+              <div class="field">
+                <label>Аудиодорожка</label>
+                <label class="toggle" for="audioOut">
+                  <span>🔊 Звук</span>
+                  <span class="switch">
+                    <input type="checkbox" id="audioOut" checked>
+                    <span class="switch-track"></span>
+                  </span>
+                </label>
+              </div>
+            </div>
 
-  async function pollTask(id) {
-    const startedAt = Date.now();
-    for (;;) {
-      try {
-        const r = await api('/api/tasks/' + id);
-        const t = await r.json();
-        const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+            <div class="price-bar">
+              <span>Примерная стоимость рендера</span>
+              <b id="videoPriceLine">$0.70</b>
+            </div>
 
-        if (t.status === 'done') {
-          bar.style.width = '100%';
-          statusEl.textContent = '✅ Готово — видео в истории ниже';
-          startBtn.disabled = false;
-          haptic('success');
-          toast('Видео готово 🎬');
-          loadHistory();
-          return;
-        }
+            <button class="btn-primary" id="startVideoBtn">
+              <svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+              Создать видео (HappyWan)
+            </button>
+          </section>
+        </div>
 
-        if (t.status === 'failed') {
-          statusEl.textContent = '❌ ' + (t.error || 'ошибка');
-          startBtn.disabled = false;
-          haptic('error');
-          loadHistory();
-          return;
-        }
+        <!-- PANE 2: IMAGE STUDIO (Nano Banana) -->
+        <div class="pane" id="paneImage">
+          <section class="card">
+            <div class="sec-head">
+              <span class="label">
+                <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="8.5" cy="10.5" r="1.5"/><path d="M21 16l-5-4-6 6"/></svg>
+                Референсы для редактирования (опц.)
+              </span>
+              <span class="hint-pill">до 6 фото · Ctrl+V</span>
+            </div>
 
-        // плавный прогресс: растёт до ~88% и замирает
-        const progress = t.status === 'running'
-          ? Math.min(88, 12 + elapsed * 1.6)
-          : Math.min(20, 5 + elapsed * 0.8);
-        bar.style.width = progress + '%';
+            <label class="drop" id="nanoPhotoDrop" for="nanoPhotos">
+              <div class="drop-icon">
+                <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+              </div>
+              <div class="drop-text">
+                <strong>Загрузить фото для редактирования / стиля</strong>
+                <small>Оставь пустым для генерации с нуля или кинь фото для апгрейда</small>
+              </div>
+            </label>
+            <input id="nanoPhotos" type="file" accept="image/*" multiple>
+            <div class="thumbs" id="nanoThumbs"></div>
+          </section>
 
-        statusEl.innerHTML = `<span class="dot-spin"></span>` +
-          (t.status === 'running' ? 'Генерируем видео…' : 'В очереди…') +
-          ` <span class="clock" style="margin-left:auto">${fmtTime(elapsed)}</span>`;
-      } catch (e) {}
+          <section class="card">
+            <div class="sec-head">
+              <label class="label" for="nanoPrompt">
+                <svg viewBox="0 0 24 24"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/></svg>
+                Промпт для Nano Banana
+              </label>
+              <span class="hint-pill" id="nanoPromptCount">0</span>
+            </div>
 
-      await new Promise(res => setTimeout(res, 3000));
-    }
-  }
+            <textarea id="nanoPrompt" maxlength="20000"
+              placeholder="Опиши кадр или правку: например, смени фон на неоновый пентхаус под дождём, киношный свет 35mm, сохрани лицо…"></textarea>
 
-  // ---------- апскейл
-  async function startUpscale(jobId, target, btn) {
-    btn.disabled = true;
-    try {
-      const fd = new FormData();
-      fd.append('target', target);
-      const r = await api(`/api/tasks/${jobId}/upscale`, { method: 'POST', body: fd });
-      if (!r.ok) {
-        let detail = 'Ошибка ' + r.status;
-        try { detail = (await r.json()).detail || detail; } catch (e) {}
-        throw new Error(detail);
-      }
-      const up = await r.json();
-      toast(`Апскейл до ${target} запущен (≈ $${up.price_usd})`);
-      loadHistory();
-      pollUpscale(up.id);
-    } catch (e) {
-      toast(e.message);
-      btn.disabled = false;
-    }
-  }
+            <div class="director-bar">
+              <div class="style-chips" data-style-group="image">
+                <button type="button" class="chip active" data-style="cinematic">🎥 Кино</button>
+                <button type="button" class="chip" data-style="commercial">💎 Студия</button>
+                <button type="button" class="chip" data-style="music_video">🎵 Обложка</button>
+                <button type="button" class="chip" data-style="anime">⚡ Аниме</button>
+                <button type="button" class="chip" data-style="surreal">🌀 Арт</button>
+              </div>
+              <div class="director-actions">
+                <button type="button" class="btn-ai" id="aiEnhanceImage">✨ Улучшить промпт (Gemini)</button>
+                <button type="button" class="btn-ai ghost" id="undoImagePrompt" style="display:none">↩ Вернуть</button>
+              </div>
+              <div class="director-tip" id="imageDirectorTip"></div>
+            </div>
 
-  async function pollUpscale(uid) {
-    const startedAt = Date.now();
-    for (;;) {
-      try {
-        const r = await api('/api/upscales/' + uid);
-        if (!r.ok) return;
-        const t = await r.json();
-        const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+            <div class="grid-2">
+              <div class="field">
+                <label>Движок</label>
+                <div class="seg-pills" id="nanoTierPills">
+                  <button type="button" class="seg-pill active" data-tier="standard">Flash</button>
+                  <button type="button" class="seg-pill" data-tier="pro">Pro ✨</button>
+                </div>
+              </div>
+              <div class="field">
+                <label>Качество (Pro)</label>
+                <div class="seg-pills" id="nanoResPills">
+                  <button type="button" class="seg-pill active" data-nres="1K">1K</button>
+                  <button type="button" class="seg-pill" data-nres="2K">2K</button>
+                  <button type="button" class="seg-pill" data-nres="4K">4K</button>
+                </div>
+              </div>
+            </div>
 
-        if (t.status === 'done') {
-          toast(`✨ Готово: ${t.target}`);
-          haptic('success');
-          loadHistory();
-          return;
-        }
-        if (t.status === 'failed') {
-          toast('Апскейл: ' + (t.error || 'ошибка'));
-          haptic('error');
-          loadHistory();
-          return;
-        }
-        if (elapsed % 10 === 0) loadHistory();
-      } catch (e) {}
-      await new Promise(res => setTimeout(res, 4000));
-    }
-  }
+            <div class="grid-2">
+              <div class="field">
+                <label for="nanoAspect">Формат кадра</label>
+                <select id="nanoAspect">
+                  <option value="auto">Авто</option>
+                  <option value="16:9" selected>16:9 · Кино / YouTube</option>
+                  <option value="9:16">9:16 · Reels / Shorts</option>
+                  <option value="1:1">1:1 · Квадрат / Обложка</option>
+                  <option value="4:5">4:5 · Пост</option>
+                  <option value="3:4">3:4 · Портрет</option>
+                  <option value="4:3">4:3 · Классика</option>
+                  <option value="21:9">21:9 · Широкий экран</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="nanoProvider">Провайдер API</label>
+                <select id="nanoProvider">
+                  <option value="auto" selected>Авто (Gemini → fal.ai)</option>
+                  <option value="gemini">Google Gemini API</option>
+                  <option value="fal">fal.ai Nano Banana</option>
+                </select>
+              </div>
+            </div>
 
-  init().catch(() => {
-    $('userLine').textContent = 'Сервер не отвечает';
-  });
-})();
-</script>
+            <div class="price-bar">
+              <span>Оценка за кадр (можно сразу в HappyWan)</span>
+              <b id="nanoPriceLine">~$0.04</b>
+            </div>
+
+            <button class="btn-primary banana" id="startImageBtn">
+              <svg viewBox="0 0 24 24"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/></svg>
+              Сгенерировать в Nano Banana
+            </button>
+          </section>
+        </div>
+      </aside>
+
+      <!-- Right: Live Queue & Media Vault -->
+      <main class="vault-col">
+        <div class="active-queue" id="activeQueue"></div>
+
+        <div class="vault-bar">
+          <div class="filter-tabs" id="filterTabs">
+            <button class="ftab active" data-filter="all">Все <span class="cnt" id="cntAll">0</span></button>
+            <button class="ftab" data-filter="video">🎬 Видео <span class="cnt" id="cntVideo">0</span></button>
+            <button class="ftab" data-filter="image">🍌 Фото <span class="cnt" id="cntImage">0</span></button>
+            <button class="ftab" data-filter="upscaled">✨ 4K <span class="cnt" id="cntUp">0</span></button>
+            <button class="ftab" data-filter="fav">⭐ Избранное <span class="cnt" id="cntFav">0</span></button>
+          </div>
+          <div class="search-wrap">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <input type="search" id="searchInput" placeholder="Поиск по промпту…">
+          </div>
+        </div>
+
+        <div class="gallery-grid" id="galleryGrid">
+          <div class="empty-vault">
+            <h3>Загружаем медиатеку…</h3>
+            <p>Готовые видео HappyWan, 4K-апскейлы и кадры Nano Banana появятся здесь.</p>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Dock -->
+  <nav class="mobile-dock" aria-label="Навигация">
+    <button class="dock-btn active" id="dockVideo" data-dock="video">
+      <svg viewBox="0 0 24 24"><rect x="2" y="5" width="15" height="14" rx="2.5"/><path d="M17 10l5-3v10l-5-3z"/></svg>
+      <span>Видео</span>
+    </button>
+    <button class="dock-btn banana" id="dockImage" data-dock="image">
+      <svg viewBox="0 0 24 24"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/></svg>
+      <span>Nano Banana</span>
+    </button>
+    <button class="dock-btn" id="dockGallery" data-dock="gallery">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+      <span>Галерея</span>
+      <span class="dock-badge" id="dockBadge"></span>
+    </button>
+  </nav>
+
+  <!-- Cinema Lightbox -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true">
+    <div class="lb-dialog">
+      <div class="lb-media" id="lbMedia">
+        <button class="lb-nav prev" id="lbPrev" title="Предыдущий (←)">‹</button>
+        <div id="lbStage" style="display:flex;align-items:center;justify-content:center;width:100%;height:100%"></div>
+        <button class="lb-nav next" id="lbNext" title="Следующий (→)">›</button>
+      </div>
+      <div class="lb-side">
+        <div class="lb-top">
+          <div class="badge-group" id="lbBadges"></div>
+          <button class="icon-btn" id="lbClose" title="Закрыть (Esc)">
+            <svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="card-meta" id="lbMeta"></div>
+        <div class="lb-versions" id="lbVersions"></div>
+        <div class="lb-prompt-box" id="lbPrompt"></div>
+        <div class="lb-actions" id="lbActions"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Desktop Web Login Gate -->
+  <div class="login-gate" id="loginGate">
+    <div class="login-card">
+      <div class="logo-mark">
+        <svg viewBox="0 0 24 24"><path d="M12 2.8l2.3 5.5 5.7 1.7-4.6 3.5 1.5 5.9L12 16.2l-4.9 3.2 1.5-5.9L4 10l5.7-1.7z"/></svg>
+      </div>
+      <h2>Вход в Lilmonako Studio</h2>
+      <p>Работай прямо с компьютера с перетаскиванием файлов, <code>Ctrl+V</code> и полноэкранной галереей.</p>
+      <div class="login-steps">
+        <div>1. Открой своего Telegram-бота <span id="loginBotLink"></span></div>
+        <div>2. Отправь команду <code>/web</code></div>
+        <div>3. Перейди по ссылке из бота или введи 6-значный код ниже:</div>
+      </div>
+      <input type="text" inputmode="numeric" maxlength="7" id="loginCodeInput" class="code-input" placeholder="000 000" autocomplete="one-time-code">
+      <div class="login-err" id="loginErr"></div>
+      <button class="btn-primary" id="loginSubmitBtn" style="margin-top:10px">Войти в студию</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <script src="/static/app.js?v=2"></script>
 </body>
 </html>
