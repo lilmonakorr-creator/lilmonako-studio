@@ -3,12 +3,18 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import os
+import random
 import secrets
 import shutil
 import sqlite3
+import struct
 import subprocess
+import threading
 import time
+import wave
+from array import array
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from urllib.parse import parse_qsl
@@ -48,6 +54,8 @@ DATA_DIR = Path(os.getenv("DATA_DIR", str(BASE_DIR / "data"))).resolve()
 UPLOAD_DIR = DATA_DIR / "uploads"
 VIDEO_DIR = DATA_DIR / "videos"
 IMAGE_DIR = DATA_DIR / "images"
+SFX_PACK_DIR = DATA_DIR / "sfx_pack"
+CUSTOM_SFX_DIR = DATA_DIR / "custom_sfx"
 DB_PATH = DATA_DIR / "app.sqlite3"
 STATIC_DIR = BASE_DIR / "static"
 
@@ -202,14 +210,60 @@ CAMERA_PRESETS = {
     "tracking_side": "crisp lateral Steadicam tracking shot moving parallel alongside the subject",
 }
 
-COLOR_LUTS = {
-    "none":       {"b": 0.0,   "c": 1.0,  "s": 1.0,  "warm": 0,   "vig": 0,  "rs": 0.0,  "bs": 0.0,  "rh": 0.0,  "bh": 0.0},
-    "kodak2383":  {"b": 0.01,  "c": 1.14, "s": 1.08, "warm": 14,  "vig": 22, "rs": -0.04,"bs": 0.06, "rh": 0.08, "bh": -0.04},
-    "teal_orange":{"b": 0.0,   "c": 1.18, "s": 1.18, "warm": 10,  "vig": 25, "rs": -0.10,"bs": 0.14, "rh": 0.12, "bh": -0.08},
-    "noir":       {"b": -0.02, "c": 1.32, "s": 0.0,  "warm": 0,   "vig": 42, "rs": 0.0,  "bs": 0.0,  "rh": 0.0,  "bh": 0.0},
-    "cyber":      {"b": 0.0,   "c": 1.16, "s": 1.30, "warm": -18, "vig": 20, "rs": -0.06,"bs": 0.14, "rh": 0.06, "bh": 0.12},
-    "golden":     {"b": 0.03,  "c": 1.08, "s": 1.15, "warm": 32,  "vig": 28, "rs": 0.06, "bs": -0.05,"rh": 0.14, "bh": -0.10},
+CAMERA_TRANSITIONS = {
+    "smooth": "seamlessly flowing without a cut into",
+    "whip_pan": "followed by a rapid horizontal whip-pan motion-blur transition into",
+    "match_cut": "cutting via a precision match-cut preserving subject silhouette into",
+    "crash_cut": "snapping via an energetic crash-zoom push transition into",
+    "hard_cut": "then making a crisp cinematic hard cut to a new camera angle with",
+    "light_flash": "bridged by a warm film light-leak flash transition into",
+    "fade": "briefly dipping through shadow before revealing",
 }
+
+COLOR_LUTS = {
+    "none":        {"b": 0.0,   "c": 1.0,  "s": 1.0,  "warm": 0,   "tint": 0,   "vig": 0,  "rs": 0.0,  "bs": 0.0,  "rh": 0.0,  "bh": 0.0,  "gm": 0.0},
+    "kodak2383":   {"b": 0.01,  "c": 1.14, "s": 1.08, "warm": 14,  "tint": 4,   "vig": 22, "rs": -0.04,"bs": 0.06, "rh": 0.08, "bh": -0.04,"gm": 0.02},
+    "teal_orange": {"b": 0.0,   "c": 1.18, "s": 1.18, "warm": 10,  "tint": -4,  "vig": 25, "rs": -0.10,"bs": 0.14, "rh": 0.12, "bh": -0.08,"gm": -0.02},
+    "noir":        {"b": -0.02, "c": 1.32, "s": 0.0,  "warm": 0,   "tint": 0,   "vig": 42, "rs": 0.0,  "bs": 0.0,  "rh": 0.0,  "bh": 0.0,  "gm": 0.0},
+    "cyber":       {"b": 0.0,   "c": 1.16, "s": 1.30, "warm": -18, "tint": 14,  "vig": 20, "rs": -0.06,"bs": 0.14, "rh": 0.06, "bh": 0.12, "gm": -0.05},
+    "golden":      {"b": 0.03,  "c": 1.08, "s": 1.15, "warm": 32,  "tint": 6,   "vig": 28, "rs": 0.06, "bs": -0.05,"rh": 0.14, "bh": -0.10,"gm": 0.01},
+    "a24_matte":   {"b": 0.04,  "c": 0.94, "s": 0.86, "warm": 8,   "tint": -6,  "vig": 18, "rs": 0.02, "bs": 0.04, "rh": 0.05, "bh": -0.02,"gm": 0.03},
+    "bleach":      {"b": -0.02, "c": 1.38, "s": 0.45, "warm": -8,  "tint": -4,  "vig": 34, "rs": -0.04,"bs": 0.05, "rh": 0.02, "bh": 0.04, "gm": 0.0},
+}
+
+SFX_FOLDERS = [
+    {"id": "whoosh",  "label": "Свуши"},
+    {"id": "bass",    "label": "Бас и удары"},
+    {"id": "riser",   "label": "Райзеры"},
+    {"id": "tech",    "label": "Глитч / Камера"},
+    {"id": "ambient", "label": "Атмосфера"},
+    {"id": "custom",  "label": "Мои звуки"},
+]
+
+BUILTIN_SFX_SPECS = [
+    {"id": "whoosh_cinema",  "folder": "whoosh",  "title": "Cinema Whoosh Fast",  "desc": "Плотный кинопролёт с Доплером",       "duration": 0.90},
+    {"id": "whoosh_whip",    "folder": "whoosh",  "title": "Deep Air Whip",       "desc": "Резкий хлёсткий свуш на склейку",     "duration": 0.48},
+    {"id": "whoosh_reverse", "folder": "whoosh",  "title": "Reverse Vacuum",      "desc": "Втягивающий обратный свуш перед битом","duration": 1.35},
+    {"id": "whoosh_metal",   "folder": "whoosh",  "title": "Metallic Swipe",      "desc": "Холодный металлический переход",       "duration": 0.78},
+    {"id": "bass_drop_808",  "folder": "bass",    "title": "Sub Bass Drop 808",   "desc": "Глубокий кино-дроп 110Hz -> 32Hz",     "duration": 2.20},
+    {"id": "bass_impact",    "folder": "bass",    "title": "Trailer Impact Boom", "desc": "Мощный трейлерный удар + саб-хвост",   "duration": 2.50},
+    {"id": "bass_punch",     "folder": "bass",    "title": "Punch Kick Hit",      "desc": "Плотный ритмический удар на кадр",     "duration": 0.55},
+    {"id": "bass_rumble",    "folder": "bass",    "title": "Earthquake Rumble",   "desc": "Низкочастотный гул напряжения",        "duration": 3.40},
+    {"id": "riser_tension",  "folder": "riser",   "title": "Tension Riser 3s",    "desc": "Нарастание к кульминации",             "duration": 3.00},
+    {"id": "riser_braaam",   "folder": "riser",   "title": "Cinematic Braaam",    "desc": "Духовой IMAX бас-браам",               "duration": 2.60},
+    {"id": "riser_heartbeat","folder": "riser",   "title": "Heartbeat Pulse",     "desc": "Двойной удар сердца",                  "duration": 1.60},
+    {"id": "tech_glitch",    "folder": "tech",    "title": "Data Glitch Burst",   "desc": "Короткий цифровой глитч",              "duration": 0.55},
+    {"id": "tech_shutter",   "folder": "tech",    "title": "Camera Shutter 35mm", "desc": "Щелчок затвора плёночной камеры",      "duration": 0.36},
+    {"id": "tech_tapestop",  "folder": "tech",    "title": "Tape Stop Vinyl",     "desc": "Остановка плёнки / винила",            "duration": 1.15},
+    {"id": "tech_click",     "folder": "tech",    "title": "UI Glass Click",      "desc": "Чистый стеклянный клик",               "duration": 0.24},
+    {"id": "amb_vinyl",      "folder": "ambient", "title": "Vinyl Crackle Warm",  "desc": "Тёплый аналоговый плёночный треск",    "duration": 3.80},
+    {"id": "amb_wind",       "folder": "ambient", "title": "Night Desert Wind",   "desc": "Атмосферный стерео-ветер",             "duration": 3.80},
+    {"id": "amb_drone",      "folder": "ambient", "title": "Dark Synth Drone",    "desc": "Глубокий тёмный кино-пэд",             "duration": 3.80},
+]
+BUILTIN_SFX_BY_ID = {s["id"]: s for s in BUILTIN_SFX_SPECS}
+_sfx_build_lock = threading.Lock()
+_settings_cache: dict[str, str] = {}
+_settings_loaded = False
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"}
 VIDEO_EXT = {".mp4", ".mov", ".webm", ".mkv", ".m4v"}
@@ -244,6 +298,8 @@ def init_db() -> None:
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     VIDEO_DIR.mkdir(parents=True, exist_ok=True)
     IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+    SFX_PACK_DIR.mkdir(parents=True, exist_ok=True)
+    CUSTOM_SFX_DIR.mkdir(parents=True, exist_ok=True)
 
     with db() as c:
         c.executescript("""
@@ -348,6 +404,24 @@ def init_db() -> None:
             );
             CREATE INDEX IF NOT EXISTS idx_saved_prompts_user
                 ON saved_prompts(user_id, created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS app_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS user_sfx (
+                id TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                folder TEXT NOT NULL DEFAULT 'custom',
+                title TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                duration REAL NOT NULL DEFAULT 1.0,
+                created_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_user_sfx_user
+                ON user_sfx(user_id, created_at DESC);
         """)
 
         cols = {r["name"] for r in c.execute("PRAGMA table_info(jobs)").fetchall()}
@@ -387,6 +461,337 @@ def fail_image(image_id: str, error: str) -> None:
             "UPDATE images SET status='failed', error=?, updated_at=? WHERE id=?",
             (error[:1000], int(time.time()), image_id),
         )
+
+
+# ---------------------------------------------------------------- динамические настройки (API-ключи в БД)
+
+def _load_settings_cache() -> None:
+    global _settings_loaded
+    if _settings_loaded:
+        return
+    try:
+        with db() as c:
+            rows = c.execute("SELECT key, value FROM app_settings").fetchall()
+        for r in rows:
+            _settings_cache[r["key"]] = r["value"]
+        _settings_loaded = True
+    except Exception:
+        pass
+
+
+def get_setting(key: str) -> str:
+    _load_settings_cache()
+    return (_settings_cache.get(key) or "").strip()
+
+
+def set_setting(key: str, value: str) -> None:
+    _load_settings_cache()
+    val = (value or "").strip()
+    now = int(time.time())
+    with db() as c:
+        if not val:
+            c.execute("DELETE FROM app_settings WHERE key=?", (key,))
+            _settings_cache.pop(key, None)
+        else:
+            c.execute(
+                "INSERT INTO app_settings(key, value, updated_at) VALUES(?,?,?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+                (key, val, now),
+            )
+            _settings_cache[key] = val
+
+
+def get_gemini_key() -> str:
+    return get_setting("GEMINI_API_KEY") or GEMINI_API_KEY
+
+
+def get_fal_key() -> str:
+    return get_setting("FAL_KEY") or FAL_KEY
+
+
+def mask_secret(val: str) -> str:
+    s = (val or "").strip()
+    if not s:
+        return ""
+    if len(s) <= 8:
+        return "•" * len(s)
+    return f"{s[:4]}••••••{s[-4:]}"
+
+
+# ---------------------------------------------------------------- встроенная библиотека SFX (DSP синтез)
+
+def _write_stereo_wav(path: Path, left: list[float], right: list[float], sr: int = 32000) -> None:
+    n = min(len(left), len(right))
+    peak = max((max(abs(left[i]), abs(right[i])) for i in range(n)), default=1.0)
+    gain = 0.88 / peak if peak > 1e-5 else 1.0
+    pcm = array("h")
+    for i in range(n):
+        lval = max(-1.0, min(1.0, math.tanh(left[i] * gain)))
+        rval = max(-1.0, min(1.0, math.tanh(right[i] * gain)))
+        pcm.append(int(lval * 32767))
+        pcm.append(int(rval * 32767))
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm.tobytes())
+
+
+def _synth_single_sfx(sfx_id: str, dur: float, out_path: Path) -> None:
+    sr = 32000
+    n = max(1, int(sr * dur))
+    rng = random.Random(hash(sfx_id) & 0xFFFFFFFF)
+    left = [0.0] * n
+    right = [0.0] * n
+    two_pi = 2.0 * math.pi
+
+    if sfx_id in ("whoosh_cinema", "whoosh_whip", "whoosh_reverse", "whoosh_metal"):
+        lp_l = lp_r = bp_l = bp_r = 0.0
+        phase = 0.0
+        for i in range(n):
+            u = i / n
+            if sfx_id == "whoosh_reverse":
+                env = (u ** 2.6) * (1.0 if u < 0.94 else (1.0 - u) / 0.06)
+                fc = 140.0 + 3400.0 * (u ** 2.2)
+                pan = -0.35 + 0.7 * u
+            elif sfx_id == "whoosh_whip":
+                env = math.sin(math.pi * (u ** 0.7)) ** 1.8
+                fc = 260.0 + 4200.0 * math.sin(math.pi * u)
+                pan = -0.75 + 1.5 * u
+            elif sfx_id == "whoosh_metal":
+                env = math.sin(math.pi * u) ** 1.3
+                fc = 420.0 + 3600.0 * math.sin(math.pi * u)
+                pan = 0.65 - 1.3 * u
+            else:
+                env = (math.sin(math.pi * u) ** 1.45)
+                fc = 180.0 + 2800.0 * (math.sin(math.pi * u) ** 1.2)
+                pan = -0.65 + 1.3 * u
+
+            alpha = min(0.95, (two_pi * fc) / (sr + two_pi * fc))
+            n1 = rng.uniform(-1.0, 1.0)
+            n2 = rng.uniform(-1.0, 1.0)
+            lp_l += alpha * (n1 - lp_l)
+            lp_r += alpha * (n2 - lp_r)
+            hp_a = min(0.95, (two_pi * max(60.0, fc * 0.35)) / (sr + two_pi * max(60.0, fc * 0.35)))
+            bp_l += hp_a * (lp_l - bp_l)
+            bp_r += hp_a * (lp_r - bp_r)
+            sig_l = (lp_l - bp_l * 0.75) * 1.45
+            sig_r = (lp_r - bp_r * 0.75) * 1.45
+
+            f_sub = 95.0 - 45.0 * u if sfx_id != "whoosh_reverse" else 55.0 + 180.0 * (u ** 2)
+            phase += two_pi * f_sub / sr
+            body = math.sin(phase) * 0.42
+            if sfx_id == "whoosh_metal":
+                body += math.sin(phase * 7.3) * 0.25 + math.sin(phase * 11.7) * 0.16
+
+            gl = max(0.25, 0.75 - 0.5 * pan)
+            gr = max(0.25, 0.75 + 0.5 * pan)
+            left[i] = (sig_l + body) * env * gl
+            right[i] = (sig_r + body) * env * gr
+
+    elif sfx_id in ("bass_drop_808", "bass_impact", "bass_punch", "bass_rumble"):
+        phase = 0.0
+        lp = 0.0
+        for i in range(n):
+            u = i / n
+            t = i / sr
+            if sfx_id == "bass_drop_808":
+                freq = 33.0 + 88.0 * math.exp(-t * 3.8)
+                env = min(1.0, t / 0.008) * math.exp(-t * 1.35)
+                phase += two_pi * freq / sr
+                sig = math.tanh(math.sin(phase) * 2.1 + 0.35 * math.sin(phase * 2.0)) * env
+                if t < 0.018:
+                    sig += rng.uniform(-0.5, 0.5) * (1.0 - t / 0.018)
+                left[i] = right[i] = sig
+            elif sfx_id == "bass_impact":
+                freq = 30.0 + 95.0 * math.exp(-t * 8.0)
+                phase += two_pi * freq / sr
+                sub = math.sin(phase) * math.exp(-t * 1.2)
+                fc = 220.0 + 2600.0 * math.exp(-t * 4.5)
+                a = min(0.95, (two_pi * fc) / (sr + two_pi * fc))
+                lp += a * (rng.uniform(-1.0, 1.0) - lp)
+                crunch = lp * math.exp(-t * 2.1) * 0.95
+                att = min(1.0, t / 0.005)
+                left[i] = (sub * 1.15 + crunch * 0.85) * att
+                right[i] = (sub * 1.15 + crunch * 0.92) * att
+            elif sfx_id == "bass_punch":
+                freq = 42.0 + 135.0 * math.exp(-t * 22.0)
+                phase += two_pi * freq / sr
+                env = min(1.0, t / 0.003) * math.exp(-t * 7.2)
+                click = rng.uniform(-0.8, 0.8) * math.exp(-t * 85.0)
+                left[i] = right[i] = math.tanh((math.sin(phase) * 1.8 + click) * env)
+            else:
+                # bass_rumble
+                env = math.sin(math.pi * u) ** 0.7
+                a = (two_pi * 78.0) / (sr + two_pi * 78.0)
+                lp += a * (rng.uniform(-1.0, 1.0) - lp)
+                phase += two_pi * (42.0 + 6.0 * math.sin(t * 2.4)) / sr
+                mod = 0.65 + 0.35 * math.sin(t * 4.7)
+                left[i] = (lp * 2.8 + math.sin(phase) * 0.55) * env * mod
+                right[i] = (lp * 2.5 + math.sin(phase + 0.4) * 0.55) * env * mod
+
+    elif sfx_id in ("riser_tension", "riser_braaam", "riser_heartbeat"):
+        p1 = p2 = 0.0
+        lp = 0.0
+        for i in range(n):
+            u = i / n
+            t = i / sr
+            if sfx_id == "riser_tension":
+                env = (u ** 1.7) * (1.0 if u < 0.96 else (1.0 - u) / 0.04)
+                f1 = 85.0 * (8.0 ** u)
+                f2 = f1 * 1.012
+                p1 += two_pi * f1 / sr
+                p2 += two_pi * f2 / sr
+                fc = 200.0 + 4600.0 * (u ** 2.0)
+                a = min(0.95, (two_pi * fc) / (sr + two_pi * fc))
+                lp += a * (rng.uniform(-1.0, 1.0) - lp)
+                tone = (math.sin(p1) + 0.5 * math.sin(p2) + 0.3 * math.sin(p1 * 2.0)) * 0.55
+                left[i] = (tone + lp * 0.85) * env
+                right[i] = (math.sin(p2) * 0.55 + tone * 0.45 + lp * 0.85) * env
+            elif sfx_id == "riser_braaam":
+                env = min(1.0, t / 0.14) * math.exp(-max(0.0, t - 0.5) * 0.95)
+                f = 55.0
+                p1 += two_pi * f / sr
+                p2 += two_pi * (f * 1.007) / sr
+                brass = (
+                    math.sin(p1) * 0.9 + math.sin(p2 * 2.0) * 0.65
+                    + math.sin(p1 * 3.0) * 0.48 + math.sin(p2 * 4.0) * 0.35
+                    + math.sin(p1 * 5.0) * 0.22
+                )
+                sig = math.tanh(brass * 1.65) * env
+                left[i] = sig
+                right[i] = math.tanh(brass * 1.58 + math.sin(p2 * 3.0) * 0.25) * env
+            else:
+                # heartbeat (two beats: t=0.05 and t=0.38, repeated at 0.90 and 1.23)
+                sig = 0.0
+                for bt, amp in ((0.05, 1.0), (0.36, 0.72), (0.85, 0.92), (1.16, 0.65)):
+                    dt = t - bt
+                    if 0.0 <= dt < 0.26:
+                        e = min(1.0, dt / 0.008) * math.exp(-dt * 16.0)
+                        f = 42.0 + 40.0 * math.exp(-dt * 24.0)
+                        sig += math.sin(two_pi * f * dt) * e * amp
+                left[i] = right[i] = math.tanh(sig * 1.8)
+
+    elif sfx_id in ("tech_glitch", "tech_shutter", "tech_tapestop", "tech_click"):
+        phase = 0.0
+        for i in range(n):
+            u = i / n
+            t = i / sr
+            if sfx_id == "tech_glitch":
+                seg = int(u * 14)
+                freq = [420, 1850, 140, 2900, 620, 3400, 90, 2100, 1280, 380, 2600, 190, 1500, 440][seg % 14]
+                gate = 1.0 if (seg % 3 != 1 or (i % 900) < 420) else 0.15
+                phase += two_pi * freq / sr
+                sq = 1.0 if math.sin(phase) >= 0 else -1.0
+                env = (1.0 - u * 0.55) * gate
+                left[i] = (sq * 0.6 + rng.uniform(-0.35, 0.35)) * env
+                right[i] = (math.sin(phase * 1.5) * 0.65 + rng.uniform(-0.35, 0.35)) * env
+            elif sfx_id == "tech_shutter":
+                sig = 0.0
+                for bt, amp, f0 in ((0.01, 1.0, 1600.0), (0.095, 0.78, 2400.0)):
+                    dt = t - bt
+                    if 0.0 <= dt < 0.065:
+                        e = math.exp(-dt * 95.0)
+                        sig += (rng.uniform(-1.0, 1.0) * 0.8 + math.sin(two_pi * f0 * dt) * 0.5) * e * amp
+                left[i] = right[i] = sig
+            elif sfx_id == "tech_tapestop":
+                rate = max(0.02, (1.0 - u) ** 2.1)
+                f = 220.0 * rate
+                phase += two_pi * f / sr
+                env = min(1.0, t / 0.02) * (1.0 if u < 0.92 else (1.0 - u) / 0.08)
+                chord = math.sin(phase) + 0.6 * math.sin(phase * 1.5) + 0.4 * math.sin(phase * 2.0)
+                left[i] = chord * 0.45 * env
+                right[i] = (chord * 0.42 + math.sin(phase * 1.25) * 0.2) * env
+            else:
+                # tech_click
+                e = math.exp(-t * 48.0)
+                sig = (math.sin(two_pi * 2400.0 * t) * 0.65 + math.sin(two_pi * 4800.0 * t) * 0.35) * e
+                left[i] = right[i] = sig
+
+    else:
+        # ambient: amb_vinyl, amb_wind, amb_drone
+        lp_l = lp_r = 0.0
+        p1 = p2 = p3 = 0.0
+        for i in range(n):
+            u = i / n
+            t = i / sr
+            fade = min(1.0, t / 0.35) * min(1.0, (dur - t) / 0.45)
+            if sfx_id == "amb_vinyl":
+                a = (two_pi * 1200.0) / (sr + two_pi * 1200.0)
+                lp_l += a * (rng.uniform(-1.0, 1.0) - lp_l)
+                lp_r += a * (rng.uniform(-1.0, 1.0) - lp_r)
+                pop = rng.uniform(-1.0, 1.0) * 0.9 if rng.random() < 0.0014 else 0.0
+                left[i] = (lp_l * 0.25 + pop) * fade
+                right[i] = (lp_r * 0.25 + (pop * 0.5)) * fade
+            elif sfx_id == "amb_wind":
+                fc = 260.0 + 210.0 * math.sin(t * 0.95) + 90.0 * math.sin(t * 2.3)
+                a = min(0.95, (two_pi * fc) / (sr + two_pi * fc))
+                lp_l += a * (rng.uniform(-1.0, 1.0) - lp_l)
+                lp_r += a * (rng.uniform(-1.0, 1.0) - lp_r)
+                left[i] = lp_l * 0.9 * fade
+                right[i] = lp_r * 0.9 * fade
+            else:
+                # amb_drone (dark C2 + G2 + Eb3 pad)
+                p1 += two_pi * (65.41 + 0.25 * math.sin(t * 0.7)) / sr
+                p2 += two_pi * (98.00 + 0.35 * math.cos(t * 0.5)) / sr
+                p3 += two_pi * (155.56 + 0.45 * math.sin(t * 0.9)) / sr
+                left[i] = (math.sin(p1) * 0.5 + math.sin(p2) * 0.35 + math.sin(p3) * 0.22) * fade
+                right[i] = (math.sin(p1 + 0.3) * 0.5 + math.sin(p2 - 0.2) * 0.35 + math.sin(p3 + 0.5) * 0.22) * fade
+
+    wav_tmp = out_path.with_suffix(".wav")
+    _write_stereo_wav(wav_tmp, left, right, sr=sr)
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg and out_path.suffix.lower() == ".mp3":
+        res = subprocess.run(
+            [ffmpeg, "-y", "-v", "error", "-i", str(wav_tmp), "-ar", "44100", "-ac", "2", "-b:a", "192k", str(out_path)],
+            capture_output=True, text=True, timeout=30,
+        )
+        if res.returncode == 0 and out_path.is_file() and out_path.stat().st_size > 0:
+            wav_tmp.unlink(missing_ok=True)
+            return
+    if out_path != wav_tmp:
+        wav_tmp.replace(out_path)
+
+
+def ensure_builtin_sfx() -> None:
+    SFX_PACK_DIR.mkdir(parents=True, exist_ok=True)
+    ext = ".mp3" if shutil.which("ffmpeg") else ".wav"
+    with _sfx_build_lock:
+        for spec in BUILTIN_SFX_SPECS:
+            target = SFX_PACK_DIR / f"{spec['id']}{ext}"
+            alt = SFX_PACK_DIR / f"{spec['id']}.wav"
+            if target.is_file() and target.stat().st_size > 200:
+                continue
+            if alt.is_file() and alt.stat().st_size > 200 and ext == ".wav":
+                continue
+            try:
+                _synth_single_sfx(spec["id"], spec["duration"], target)
+            except Exception as exc:
+                print(f"sfx synth failed for {spec['id']}:", exc)
+
+
+def resolve_sfx_path(uid: int, sfx_id: str) -> Path | None:
+    sid = (sfx_id or "").strip()
+    if not sid:
+        return None
+    if sid in BUILTIN_SFX_BY_ID:
+        ensure_builtin_sfx()
+        for ext in (".mp3", ".wav"):
+            p = SFX_PACK_DIR / f"{sid}{ext}"
+            if p.is_file():
+                return p
+        return None
+    with db() as c:
+        row = c.execute("SELECT filename FROM user_sfx WHERE id=? AND user_id=?", (sid, uid)).fetchone()
+    if row:
+        p = CUSTOM_SFX_DIR / str(uid) / row["filename"]
+        if p.is_file():
+            return p
+    return None
+
+
+def sign_sfx(sfx_id: str, user_id: int) -> str:
+    return sign_media("sfx", sfx_id, user_id)
 
 
 # ---------------------------------------------------------------- аутентификация
@@ -705,6 +1110,7 @@ def _render_edited_video_sync(
     out_mp4: Path,
     trim_start: float,
     trim_end: float,
+    segments: list[tuple[float, float]] | None,
     speed: float,
     ratio: str,
     lut: str,
@@ -712,31 +1118,49 @@ def _render_edited_video_sync(
     contrast: float,
     saturation: float,
     warmth: float,
+    tint: float,
+    shadows: float,
+    highlights: float,
     vignette: float,
+    grain: float,
     video_volume: float,
     audio_path: Path | None,
     audio_offset: float,
+    music_delay: float,
     audio_volume: float,
     audio_fade: bool,
+    sfx_items: list[tuple[Path, float, float]] | None = None,
 ) -> float:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg не найден на сервере")
 
     orig_dur = probe_media_duration(src_video) or 5.0
-    t_start = max(0.0, min(trim_start, max(0.0, orig_dur - 0.2)))
-    t_end = orig_dur if trim_end <= t_start else min(trim_end, orig_dur)
-    clip_dur = max(0.3, t_end - t_start)
+    clean_segs: list[tuple[float, float]] = []
+    if segments:
+        for s_st, s_en in segments:
+            a = max(0.0, min(float(s_st), max(0.0, orig_dur - 0.1)))
+            b_ = max(a + 0.15, min(float(s_en), orig_dur))
+            if b_ - a >= 0.15:
+                clean_segs.append((a, b_))
+    if not clean_segs:
+        t_start = max(0.0, min(trim_start, max(0.0, orig_dur - 0.2)))
+        t_end = orig_dur if trim_end <= t_start else min(trim_end, orig_dur)
+        clean_segs = [(t_start, max(t_start + 0.3, t_end))]
+
+    raw_clip_dur = sum(en - st for st, en in clean_segs)
     spd = max(0.5, min(2.0, speed))
-    final_dur = max(0.3, clip_dur / spd)
+    final_dur = max(0.3, raw_clip_dur / spd)
 
     # Combine LUT base + user fine-tune adjustments
     base = COLOR_LUTS.get(lut, COLOR_LUTS["none"])
-    b = max(-0.45, min(0.45, base["b"] + brightness))
-    c = max(0.5, min(1.8, base["c"] * contrast))
+    b = max(-0.45, min(0.45, base["b"] + brightness + shadows * 0.08 + highlights * 0.06))
+    c = max(0.5, min(1.85, base["c"] * contrast * (1.0 + highlights * 0.12 - shadows * 0.08)))
     s = max(0.0, min(2.4, base["s"] * saturation)) if base["s"] > 0 else 0.0
     total_warm = max(-100.0, min(100.0, base["warm"] + warmth)) / 100.0
+    total_tint = max(-100.0, min(100.0, base.get("tint", 0) + tint)) / 100.0
     total_vig = max(0.0, min(100.0, base["vig"] + vignette))
+    total_grain = max(0.0, min(40.0, grain))
 
     vf_parts: list[str] = []
     if abs(spd - 1.0) > 0.01:
@@ -762,8 +1186,12 @@ def _render_edited_video_sync(
     bs = max(-0.5, min(0.5, base["bs"] - total_warm * 0.14))
     rh = max(-0.5, min(0.5, base["rh"] + total_warm * 0.18))
     bh = max(-0.5, min(0.5, base["bh"] - total_warm * 0.18))
-    if any(abs(v) > 0.005 for v in (rs, bs, rh, bh)):
-        vf_parts.append(f"colorbalance=rs={rs:.3f}:bs={bs:.3f}:rh={rh:.3f}:bh={bh:.3f}")
+    gm = max(-0.5, min(0.5, base.get("gm", 0.0) - total_tint * 0.16))
+    if any(abs(v) > 0.005 for v in (rs, bs, rh, bh, gm)):
+        vf_parts.append(f"colorbalance=rs={rs:.3f}:bs={bs:.3f}:rh={rh:.3f}:bh={bh:.3f}:gm={gm:.3f}")
+
+    if total_grain >= 1.5:
+        vf_parts.append(f"noise=alls={int(round(total_grain))}:allf=t+u")
 
     if total_vig > 1.0:
         angle = 0.25 + (total_vig / 100.0) * 1.15
@@ -775,39 +1203,94 @@ def _render_edited_video_sync(
     has_orig_audio = _has_audio_stream(src_video)
     use_orig_audio = has_orig_audio and video_volume > 0.01
     use_ext_audio = audio_path is not None and audio_path.is_file() and audio_volume > 0.01
+    valid_sfx = [
+        (p, max(0.0, float(t)), max(0.05, min(2.0, float(v))))
+        for (p, t, v) in (sfx_items or [])
+        if p and p.is_file() and float(t) < final_dur
+    ][:16]
 
-    cmd = [ffmpeg, "-y", "-v", "error", "-ss", f"{t_start:.3f}", "-t", f"{clip_dur:.3f}", "-i", str(src_video)]
+    multi_seg = len(clean_segs) > 1
+    cmd = [ffmpeg, "-y", "-v", "error"]
+    if multi_seg:
+        cmd += ["-i", str(src_video)]
+    else:
+        st0, en0 = clean_segs[0]
+        cmd += ["-ss", f"{st0:.3f}", "-t", f"{en0 - st0:.3f}", "-i", str(src_video)]
+
+    next_idx = 1
+    music_idx: int | None = None
     if use_ext_audio:
         a_off = max(0.0, audio_offset)
         cmd += ["-ss", f"{a_off:.3f}", "-t", f"{final_dur:.3f}", "-i", str(audio_path)]
+        music_idx = next_idx
+        next_idx += 1
 
-    filter_complex_parts = [f"[0:v]{vf_chain}[vout]"]
-    audio_map = None
+    sfx_inputs: list[tuple[int, float, float]] = []
+    for spath, stime, svol in valid_sfx:
+        cmd += ["-i", str(spath)]
+        sfx_inputs.append((next_idx, stime, svol))
+        next_idx += 1
 
+    filter_parts: list[str] = []
+    if multi_seg:
+        k = len(clean_segs)
+        for idx, (st, en) in enumerate(clean_segs):
+            filter_parts.append(f"[0:v]trim=start={st:.3f}:end={en:.3f},setpts=PTS-STARTPTS[vs{idx}]")
+            if use_orig_audio:
+                filter_parts.append(f"[0:a]atrim=start={st:.3f}:end={en:.3f},asetpts=PTS-STARTPTS[as{idx}]")
+        if use_orig_audio:
+            cat_in = "".join(f"[vs{i}][as{i}]" for i in range(k))
+            filter_parts.append(f"{cat_in}concat=n={k}:v=1:a=1[vcut][acut]")
+        else:
+            cat_in = "".join(f"[vs{i}]" for i in range(k))
+            filter_parts.append(f"{cat_in}concat=n={k}:v=1:a=0[vcut]")
+        filter_parts.append(f"[vcut]{vf_chain}[vout]")
+        orig_a_src = "[acut]"
+    else:
+        filter_parts.append(f"[0:v]{vf_chain}[vout]")
+        orig_a_src = "[0:a]"
+
+    mix_labels: list[str] = []
     fade_out_st = max(0.0, final_dur - 0.9)
     fade_expr = f",afade=t=in:st=0:d=0.4,afade=t=out:st={fade_out_st:.2f}:d=0.9" if (audio_fade and final_dur > 1.6) else ""
 
-    if use_orig_audio and use_ext_audio:
-        orig_af = f"volume={video_volume:.2f}"
+    if use_orig_audio:
+        af = f"aformat=sample_rates=44100:channel_layouts=stereo,volume={video_volume:.2f}"
         if abs(spd - 1.0) > 0.01:
-            orig_af += f",{_build_atempo_chain(spd)}"
-        ext_af = f"volume={audio_volume:.2f}{fade_expr}"
-        filter_complex_parts.append(f"[0:a]{orig_af}[a0]")
-        filter_complex_parts.append(f"[1:a]{ext_af}[a1]")
-        filter_complex_parts.append("[a0][a1]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]")
+            af += f",{_build_atempo_chain(spd)}"
+        if not use_ext_audio and not sfx_inputs:
+            af += fade_expr
+        af += f",apad,atrim=0:{final_dur:.3f}"
+        filter_parts.append(f"{orig_a_src}{af}[a_orig]")
+        mix_labels.append("[a_orig]")
+
+    if use_ext_audio and music_idx is not None:
+        m_ms = max(0, int(round(max(0.0, music_delay) * 1000)))
+        delay_f = f",adelay={m_ms}|{m_ms}" if m_ms > 10 else ""
+        af = f"aformat=sample_rates=44100:channel_layouts=stereo,volume={audio_volume:.2f}{fade_expr}{delay_f},apad,atrim=0:{final_dur:.3f}"
+        filter_parts.append(f"[{music_idx}:a]{af}[a_music]")
+        mix_labels.append("[a_music]")
+
+    for s_n, (s_idx, s_time, s_vol) in enumerate(sfx_inputs):
+        ms = max(0, int(round(s_time * 1000)))
+        delay_f = f",adelay={ms}|{ms}" if ms > 5 else ""
+        af = f"aformat=sample_rates=44100:channel_layouts=stereo,volume={s_vol:.2f}{delay_f},apad,atrim=0:{final_dur:.3f}"
+        lbl = f"[a_sfx_{s_n}]"
+        filter_parts.append(f"[{s_idx}:a]{af}{lbl}")
+        mix_labels.append(lbl)
+
+    audio_map = None
+    if len(mix_labels) == 1:
+        filter_parts.append(f"{mix_labels[0]}alimiter=limit=0.95[aout]")
         audio_map = "[aout]"
-    elif use_ext_audio:
-        filter_complex_parts.append(f"[1:a]volume={audio_volume:.2f}{fade_expr},apad[aout]")
-        audio_map = "[aout]"
-    elif use_orig_audio:
-        orig_af = f"volume={video_volume:.2f}"
-        if abs(spd - 1.0) > 0.01:
-            orig_af += f",{_build_atempo_chain(spd)}"
-        orig_af += fade_expr
-        filter_complex_parts.append(f"[0:a]{orig_af}[aout]")
+    elif len(mix_labels) >= 2:
+        filter_parts.append(
+            f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=longest:dropout_transition=0:normalize=0,"
+            f"atrim=0:{final_dur:.3f},alimiter=limit=0.95[aout]"
+        )
         audio_map = "[aout]"
 
-    cmd += ["-filter_complex", ";".join(filter_complex_parts), "-map", "[vout]"]
+    cmd += ["-filter_complex", ";".join(filter_parts), "-map", "[vout]"]
     if audio_map:
         cmd += ["-map", audio_map, "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2"]
     else:
@@ -946,7 +1429,7 @@ async def notify_image(chat_id: int, image_file: Path, caption: str) -> None:
 # ---------------------------------------------------------------- fal.ai helpers
 
 def fal_auth() -> dict:
-    return {"Authorization": f"Key {FAL_KEY}"}
+    return {"Authorization": f"Key {get_fal_key()}"}
 
 
 async def fal_upload_file(client: httpx.AsyncClient, path: Path, content_type: str) -> str:
@@ -1038,7 +1521,7 @@ def _fmt_ts(sec: float) -> str:
 
 def compose_prompt_with_camera(prompt: str, camera: str, camera_cues_raw: str = "[]") -> str:
     p = (prompt or "").strip()
-    cue_lines: list[str] = []
+    valid_cues: list[dict] = []
 
     try:
         cues = json.loads(camera_cues_raw or "[]")
@@ -1050,18 +1533,42 @@ def compose_prompt_with_camera(prompt: str, camera: str, camera_cues_raw: str = 
                 desc = CAMERA_PRESETS.get(mv, "")
                 if not desc:
                     continue
-                st = float(c.get("start", 0))
-                en = float(c.get("end", st + 3))
-                cue_lines.append(f"[{_fmt_ts(st)}-{_fmt_ts(en)}] Camera: {desc}.")
+                st = round(float(c.get("start", 0)), 1)
+                en = round(float(c.get("end", st + 3)), 1)
+                tr = str(c.get("transition") or "smooth")
+                if tr not in CAMERA_TRANSITIONS:
+                    tr = "smooth"
+                valid_cues.append({"move": mv, "desc": desc, "start": st, "end": en, "transition": tr})
     except Exception:
         pass
 
-    if not cue_lines and camera:
+    cam_block = ""
+    if len(valid_cues) == 1:
+        c0 = valid_cues[0]
+        cam_block = (
+            f"Cinematography ({c0['start']:g}s-{c0['end']:g}s): Execute a {c0['desc']}, "
+            "maintaining natural camera inertia, consistent lighting, and smooth motion."
+        )
+    elif len(valid_cues) >= 2:
+        valid_cues.sort(key=lambda x: x["start"])
+        parts: list[str] = []
+        for idx, c in enumerate(valid_cues):
+            span = f"({c['start']:g}s-{c['end']:g}s)"
+            if idx == 0:
+                parts.append(f"Start {span} with a {c['desc']}")
+            else:
+                tr_phrase = CAMERA_TRANSITIONS.get(c["transition"], CAMERA_TRANSITIONS["smooth"])
+                parts.append(f"{tr_phrase} {span} a {c['desc']}")
+        cam_block = (
+            "Cinematography & camera choreography: "
+            + "; ".join(parts)
+            + ". Maintain coherent subject identity, natural camera physics, and seamless visual continuity."
+        )
+    elif camera:
         desc = CAMERA_PRESETS.get(camera, "")
         if desc:
-            cue_lines.append(f"Camera motion: {desc}.")
+            cam_block = f"Cinematography: {desc}, with fluid natural camera movement."
 
-    cam_block = " ".join(cue_lines)
     if cam_block and p:
         return f"{p}\n\n{cam_block}"
     return p or cam_block
@@ -1207,8 +1714,8 @@ async def run_happywan_job(job: dict) -> bytes:
 
 
 async def run_kling_job(job: dict) -> bytes:
-    if not FAL_KEY:
-        raise RuntimeError("Для Kling 3.0 нужен FAL_KEY в Railway Variables")
+    if not get_fal_key():
+        raise RuntimeError("Для Kling 3.0 нужен FAL_KEY в настройках или Railway Variables")
 
     images, end_img, _, src_vid = load_job_media_paths(job["id"])
     gen_mode = (job.get("gen_mode") or "i2v").lower()
@@ -1260,8 +1767,8 @@ async def run_kling_job(job: dict) -> bytes:
 
 
 async def run_seedance_job(job: dict) -> bytes:
-    if not FAL_KEY:
-        raise RuntimeError("Для Seedance 2.0 нужен FAL_KEY в Railway Variables")
+    if not get_fal_key():
+        raise RuntimeError("Для Seedance 2.0 нужен FAL_KEY в настройках или Railway Variables")
 
     images, end_img, audios, src_vid = load_job_media_paths(job["id"])
     gen_mode = (job.get("gen_mode") or "i2v").lower()
@@ -1365,7 +1872,7 @@ async def process_upscale(upscale_id: str) -> None:
     job = dict(job_row)
     if up["status"] in ("done", "failed"):
         return
-    if not FAL_KEY:
+    if not get_fal_key():
         fail_upscale(upscale_id, "Апскейл не настроен: нет FAL_KEY")
         return
 
@@ -1479,14 +1986,15 @@ async def generate_nano_gemini(
 
     payload = {"contents": [{"role": "user", "parts": parts}], "generationConfig": gen_cfg}
     url = f"{GEMINI_API_BASE}/models/{model_id}:generateContent"
+    gem_key = get_gemini_key()
     r = await client.post(
-        url, headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
+        url, headers={"x-goog-api-key": gem_key, "Content-Type": "application/json"},
         json=payload, timeout=180,
     )
     if r.status_code == 400 and "imageConfig" in gen_cfg:
         gen_cfg.pop("imageConfig", None)
         r = await client.post(
-            url, headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
+            url, headers={"x-goog-api-key": gem_key, "Content-Type": "application/json"},
             json=payload, timeout=180,
         )
     if r.status_code >= 400:
@@ -1552,7 +2060,9 @@ async def process_image(image_id: str) -> None:
         return
     item = dict(row)
     ref_paths = [Path(r["path"]) for r in ref_rows]
-    if not GEMINI_API_KEY and not FAL_KEY:
+    gem_key = get_gemini_key()
+    fal_key = get_fal_key()
+    if not gem_key and not fal_key:
         fail_image(image_id, "Nano Banana не настроен: добавь GEMINI_API_KEY или FAL_KEY")
         return
 
@@ -1566,7 +2076,7 @@ async def process_image(image_id: str) -> None:
         res = item["resolution"] or "1K"
 
         order = ["gemini"] if pref == "gemini" else (["fal"] if pref == "fal" else (
-            (["gemini"] if GEMINI_API_KEY else []) + (["fal"] if FAL_KEY else [])
+            (["gemini"] if gem_key else []) + (["fal"] if fal_key else [])
         ))
 
         last_err: Exception | None = None
@@ -1578,7 +2088,7 @@ async def process_image(image_id: str) -> None:
             for prov in order:
                 try:
                     if prov == "gemini":
-                        if not GEMINI_API_KEY:
+                        if not gem_key:
                             raise RuntimeError("GEMINI_API_KEY не задан")
                         img_bytes, mime_type, model_used, note = await generate_nano_gemini(
                             client, item["prompt"], ref_paths, tier, ar, res
@@ -1586,7 +2096,7 @@ async def process_image(image_id: str) -> None:
                         used_provider = "gemini"
                         break
                     else:
-                        if not FAL_KEY:
+                        if not fal_key:
                             raise RuntimeError("FAL_KEY не задан")
                         img_bytes, mime_type, model_used, note = await generate_nano_fal(
                             client, item["prompt"], ref_paths, tier, ar, res
@@ -1753,7 +2263,7 @@ def is_allowed(user_id: int) -> bool:
 
 def main_menu_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="Открыть Lilmonako Studio", web_app=WebAppInfo(url=f"{PUBLIC_URL}/")),
+        InlineKeyboardButton(text="Открыть Lilmonako Studio 5.0", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=50")),
     ]])
 
 
@@ -1812,7 +2322,7 @@ async def on_web_app_data(message: Message):
 async def setup_menu(bot: Bot) -> None:
     try:
         await bot.set_chat_menu_button(
-            menu_button=MenuButtonWebApp(text="Студия", web_app=WebAppInfo(url=f"{PUBLIC_URL}/"))
+            menu_button=MenuButtonWebApp(text="Студия", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=50"))
         )
     except Exception as exc:
         print("menu button setup failed:", exc)
@@ -1841,6 +2351,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(image_worker_loop(image_queue), name="image-worker-1"),
         asyncio.create_task(image_worker_loop(image_queue), name="image-worker-2"),
         asyncio.create_task(cleanup_loop(), name="cleanup"),
+        asyncio.create_task(asyncio.to_thread(ensure_builtin_sfx), name="sfx-pack-warmup"),
     ]
 
     for jid in pending_jobs:
@@ -1882,20 +2393,33 @@ async def lifespan(app: FastAPI):
 
 # ---------------------------------------------------------------- FastAPI
 
-app = FastAPI(title="Lilmonako Studio Pro 4.0", lifespan=lifespan)
+app = FastAPI(title="Lilmonako Studio Pro 5.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def no_cache_ui_middleware(request, call_next):
+    response = await call_next(request)
+    p = request.url.path
+    if p == "/" or p.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    return response
 
 
 @app.get("/health")
 async def health():
+    fal_ok = bool(get_fal_key())
+    gem_ok = bool(get_gemini_key())
     return {
         "ok": True,
-        "version": "4.0",
+        "version": "5.0",
         "happywan": bool(DASHSCOPE_API_KEY and WORKSPACE_ID),
-        "kling": bool(FAL_KEY),
-        "seedance": bool(FAL_KEY),
-        "nano_banana": bool(GEMINI_API_KEY or FAL_KEY),
-        "director": bool(GEMINI_API_KEY),
-        "upscale": bool(FAL_KEY),
+        "kling": fal_ok,
+        "seedance": fal_ok,
+        "nano_banana": bool(gem_ok or fal_ok),
+        "director": gem_ok,
+        "upscale": fal_ok,
         "ffmpeg": bool(shutil.which("ffmpeg")),
     }
 
@@ -1983,7 +2507,9 @@ async def me(user: dict = Depends(current_user)):
             (uid,),
         ).fetchone()
 
-    nano_providers = (["gemini"] if GEMINI_API_KEY else []) + (["fal"] if FAL_KEY else [])
+    fal_ok = bool(get_fal_key())
+    gem_ok = bool(get_gemini_key())
+    nano_providers = (["gemini"] if gem_ok else []) + (["fal"] if fal_ok else [])
     return {
         "id": uid,
         "first_name": user.get("first_name"),
@@ -1997,8 +2523,8 @@ async def me(user: dict = Depends(current_user)):
         "prices": PRICE_PER_SECOND,
         "engines": {
             "happywan": {**VIDEO_ENGINES["happywan"], "enabled": bool(DASHSCOPE_API_KEY and WORKSPACE_ID)},
-            "kling": {**VIDEO_ENGINES["kling"], "enabled": bool(FAL_KEY)},
-            "seedance": {**VIDEO_ENGINES["seedance"], "enabled": bool(FAL_KEY)},
+            "kling": {**VIDEO_ENGINES["kling"], "enabled": fal_ok},
+            "seedance": {**VIDEO_ENGINES["seedance"], "enabled": fal_ok},
         },
         "max_files": MAX_FILES,
         "max_prompt": MAX_PROMPT_CHARS,
@@ -2006,18 +2532,198 @@ async def me(user: dict = Depends(current_user)):
         "images_count": irow["n"],
         "spent_usd": round((jrow["s"] or 0) + (irow["s"] or 0) + (urow["s"] or 0), 2),
         "happywan_enabled": bool(DASHSCOPE_API_KEY and WORKSPACE_ID),
-        "kling_enabled": bool(FAL_KEY),
-        "seedance_enabled": bool(FAL_KEY),
-        "upscale_enabled": bool(FAL_KEY),
+        "kling_enabled": fal_ok,
+        "seedance_enabled": fal_ok,
+        "upscale_enabled": fal_ok,
         "upscale_targets": list(UPSCALE_TARGETS.keys()),
         "nano_banana_enabled": bool(nano_providers),
         "nano_banana_providers": nano_providers,
         "nano_aspect_ratios": NANO_ASPECT_RATIOS,
         "nano_resolutions": NANO_RESOLUTIONS,
         "nano_prices": NANO_PRICES,
-        "director_enabled": bool(GEMINI_API_KEY),
+        "director_enabled": gem_ok,
         "ffmpeg_enabled": bool(shutil.which("ffmpeg")),
     }
+
+
+# ---------------------------------------------------------------- API: Настройки и API-ключи (Gemini / fal.ai)
+
+class SettingsUpdateBody(BaseModel):
+    gemini_api_key: str | None = None
+    fal_key: str | None = None
+
+
+class TestGeminiBody(BaseModel):
+    gemini_api_key: str | None = None
+
+
+def _settings_payload() -> dict:
+    db_gem = get_setting("GEMINI_API_KEY")
+    db_fal = get_setting("FAL_KEY")
+    eff_gem = db_gem or GEMINI_API_KEY
+    eff_fal = db_fal or FAL_KEY
+    return {
+        "gemini_configured": bool(eff_gem),
+        "gemini_masked": mask_secret(eff_gem),
+        "gemini_source": "ui" if db_gem else ("env" if GEMINI_API_KEY else ""),
+        "fal_configured": bool(eff_fal),
+        "fal_masked": mask_secret(eff_fal),
+        "fal_source": "ui" if db_fal else ("env" if FAL_KEY else ""),
+        "happywan_configured": bool(DASHSCOPE_API_KEY and WORKSPACE_ID),
+    }
+
+
+@app.get("/api/settings")
+async def get_api_settings(user: dict = Depends(current_user)):
+    return _settings_payload()
+
+
+@app.post("/api/settings")
+async def update_api_settings(body: SettingsUpdateBody, user: dict = Depends(current_user)):
+    if body.gemini_api_key is not None:
+        v = body.gemini_api_key.strip()
+        if v == "__CLEAR__":
+            set_setting("GEMINI_API_KEY", "")
+        elif v:
+            set_setting("GEMINI_API_KEY", v)
+    if body.fal_key is not None:
+        v = body.fal_key.strip()
+        if v == "__CLEAR__":
+            set_setting("FAL_KEY", "")
+        elif v:
+            set_setting("FAL_KEY", v)
+    return _settings_payload()
+
+
+@app.post("/api/settings/test-gemini")
+async def test_gemini_key(body: TestGeminiBody, user: dict = Depends(current_user)):
+    key = (body.gemini_api_key or "").strip() or get_gemini_key()
+    if not key:
+        raise HTTPException(400, "Сначала вставь GEMINI_API_KEY")
+    url = f"{GEMINI_API_BASE}/models/{GEMINI_TEXT_MODEL}"
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            r = await client.get(url, headers={"x-goog-api-key": key})
+        if r.status_code == 200:
+            return {"ok": True, "message": f"Ключ Gemini подтверждён ({GEMINI_TEXT_MODEL})"}
+        raise HTTPException(400, f"Gemini отклонил ключ ({r.status_code}): {r.text[:180]}")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(502, f"Ошибка подключения к Gemini: {str(exc)[:160]}")
+
+
+# ---------------------------------------------------------------- API: Библиотека звуков и SFX (по папкам)
+
+@app.get("/api/sfx")
+async def list_sfx(user: dict = Depends(current_user)):
+    uid = int(user["id"])
+    await asyncio.to_thread(ensure_builtin_sfx)
+    items: list[dict] = []
+    for spec in BUILTIN_SFX_SPECS:
+        sid = spec["id"]
+        tok = sign_sfx(sid, uid)
+        items.append({
+            "id": sid,
+            "folder": spec["folder"],
+            "title": spec["title"],
+            "desc": spec["desc"],
+            "duration": spec["duration"],
+            "builtin": True,
+            "url": f"/api/sfx/{sid}/audio?uid={uid}&token={tok}",
+        })
+    with db() as c:
+        rows = c.execute(
+            "SELECT id, folder, title, filename, duration, created_at FROM user_sfx WHERE user_id=? ORDER BY created_at DESC LIMIT 80",
+            (uid,),
+        ).fetchall()
+    for r in rows:
+        sid = r["id"]
+        tok = sign_sfx(sid, uid)
+        items.append({
+            "id": sid,
+            "folder": r["folder"] or "custom",
+            "title": r["title"],
+            "desc": "Пользовательский звук",
+            "duration": round(float(r["duration"] or 1.0), 2),
+            "builtin": False,
+            "url": f"/api/sfx/{sid}/audio?uid={uid}&token={tok}",
+        })
+    return {"folders": SFX_FOLDERS, "items": items}
+
+
+@app.post("/api/sfx/upload", status_code=201)
+async def upload_custom_sfx(
+    user: dict = Depends(current_user),
+    title: str = Form(""),
+    folder: str = Form("custom"),
+    audio: UploadFile = File(...),
+):
+    uid = int(user["id"])
+    valid_folders = {f["id"] for f in SFX_FOLDERS}
+    if folder not in valid_folders:
+        folder = "custom"
+    data = await audio.read(15 * 1024 * 1024 + 1)
+    if not data or len(data) > 15 * 1024 * 1024:
+        raise HTTPException(400, "Звук пуст или больше 15 МБ")
+    sfx_id = "usr_" + os.urandom(10).hex()
+    u_dir = CUSTOM_SFX_DIR / str(uid)
+    u_dir.mkdir(parents=True, exist_ok=True)
+    sfx_ext = resolve_upload_suffix(audio, "audio") or ".mp3"
+    raw_path = u_dir / f"{sfx_id}{sfx_ext}"
+    raw_path.write_bytes(data)
+
+    final_path = raw_path
+    if shutil.which("ffmpeg") and sfx_ext.lower() not in (".mp3", ".wav"):
+        mp3_path = u_dir / f"{sfx_id}.mp3"
+        try:
+            final_path = await asyncio.to_thread(_convert_audio_sync, raw_path, mp3_path, 30)
+            if final_path != raw_path:
+                raw_path.unlink(missing_ok=True)
+        except Exception as exc:
+            raw_path.unlink(missing_ok=True)
+            raise HTTPException(400, str(exc))
+
+    dur = await asyncio.to_thread(probe_audio_duration, final_path) or 1.0
+    clean_title = (title or Path(audio.filename or "Звук").stem).strip()[:80] or "Мой звук"
+    now = int(time.time())
+    with db() as c:
+        c.execute(
+            "INSERT INTO user_sfx(id,user_id,folder,title,filename,duration,created_at) VALUES(?,?,?,?,?,?,?)",
+            (sfx_id, uid, folder, clean_title, final_path.name, round(float(dur), 2), now),
+        )
+    tok = sign_sfx(sfx_id, uid)
+    return {
+        "id": sfx_id,
+        "folder": folder,
+        "title": clean_title,
+        "desc": "Пользовательский звук",
+        "duration": round(float(dur), 2),
+        "builtin": False,
+        "url": f"/api/sfx/{sfx_id}/audio?uid={uid}&token={tok}",
+    }
+
+
+@app.delete("/api/sfx/{sfx_id}")
+async def delete_custom_sfx(sfx_id: str, user: dict = Depends(current_user)):
+    uid = int(user["id"])
+    with db() as c:
+        row = c.execute("SELECT filename FROM user_sfx WHERE id=? AND user_id=?", (sfx_id, uid)).fetchone()
+        if not row:
+            raise HTTPException(404, "Звук не найден")
+        c.execute("DELETE FROM user_sfx WHERE id=? AND user_id=?", (sfx_id, uid))
+    (CUSTOM_SFX_DIR / str(uid) / row["filename"]).unlink(missing_ok=True)
+    return {"ok": True}
+
+
+@app.get("/api/sfx/{sfx_id}/audio")
+async def stream_sfx_audio(sfx_id: str, uid: int = Query(...), token: str = Query(...)):
+    check_media_token("sfx", sfx_id, uid, token)
+    p = resolve_sfx_path(uid, sfx_id)
+    if not p or not p.is_file():
+        raise HTTPException(404, "Файл звука не найден")
+    mt = "audio/wav" if p.suffix.lower() == ".wav" else "audio/mpeg"
+    return FileResponse(p, media_type=mt)
 
 
 # ---------------------------------------------------------------- API: Saved Prompt Vault
@@ -2138,8 +2844,8 @@ async def create_task(
     eng_cfg = VIDEO_ENGINES[engine]
     if engine == "happywan" and (not DASHSCOPE_API_KEY or not WORKSPACE_ID):
         raise HTTPException(503, "HappyWan не настроен: нужны DASHSCOPE_API_KEY и ALIBABA_WORKSPACE_ID")
-    if engine in ("kling", "seedance") and not FAL_KEY:
-        raise HTTPException(503, f"Для {eng_cfg['name']} нужен FAL_KEY в Railway Variables")
+    if engine in ("kling", "seedance") and not get_fal_key():
+        raise HTTPException(503, f"Для {eng_cfg['name']} нужен FAL_KEY в настройках или Railway Variables")
 
     if duration < eng_cfg["min_duration"] or duration > eng_cfg["max_duration"]:
         raise HTTPException(400, f"Для {eng_cfg['name']} длительность от {eng_cfg['min_duration']} до {eng_cfg['max_duration']} сек")
@@ -2152,7 +2858,7 @@ async def create_task(
     if len(prompt) > MAX_PROMPT_CHARS:
         raise HTTPException(400, f"Промпт длиннее {MAX_PROMPT_CHARS} символов")
 
-    # Validate camera_cues JSON
+    # Validate camera_cues JSON (with transitions)
     clean_cues: list[dict] = []
     try:
         parsed_cues = json.loads(camera_cues or "[]")
@@ -2161,7 +2867,10 @@ async def create_task(
                 if isinstance(c, dict) and str(c.get("move", "")) in CAMERA_PRESETS and c.get("move"):
                     st = max(0.0, min(float(duration), float(c.get("start", 0))))
                     en = max(st + 0.5, min(float(duration), float(c.get("end", duration))))
-                    clean_cues.append({"move": str(c["move"]), "start": round(st, 1), "end": round(en, 1)})
+                    tr = str(c.get("transition") or "smooth")
+                    if tr not in CAMERA_TRANSITIONS:
+                        tr = "smooth"
+                    clean_cues.append({"move": str(c["move"]), "start": round(st, 1), "end": round(en, 1), "transition": tr})
     except Exception:
         clean_cues = []
 
@@ -2424,6 +3133,7 @@ async def editor_render(
     title: str = Form("Монтаж"),
     trim_start: float = Form(0.0),
     trim_end: float = Form(0.0),
+    segments: str = Form("[]"),
     speed: float = Form(1.0),
     ratio: str = Form("keep"),
     lut: str = Form("none"),
@@ -2431,11 +3141,17 @@ async def editor_render(
     contrast: float = Form(1.0),
     saturation: float = Form(1.0),
     warmth: float = Form(0.0),
+    tint: float = Form(0.0),
+    shadows: float = Form(0.0),
+    highlights: float = Form(0.0),
     vignette: float = Form(0.0),
+    grain: float = Form(0.0),
     video_volume: float = Form(1.0),
     audio_offset: float = Form(0.0),
+    music_delay: float = Form(0.0),
     audio_volume: float = Form(1.0),
     audio_fade: int = Form(1),
+    sfx_tracks: str = Form("[]"),
     video: UploadFile | None = File(default=None),
     audio: UploadFile | None = File(default=None),
 ):
@@ -2445,6 +3161,31 @@ async def editor_render(
     tmp_video: Path | None = None
     tmp_audio: Path | None = None
     out_file = VIDEO_DIR / f"{new_id}.mp4"
+
+    parsed_segments: list[tuple[float, float]] = []
+    try:
+        raw_s = json.loads(segments or "[]")
+        if isinstance(raw_s, list):
+            for seg in raw_s[:12]:
+                if isinstance(seg, (list, tuple)) and len(seg) == 2:
+                    parsed_segments.append((float(seg[0]), float(seg[1])))
+                elif isinstance(seg, dict) and "start" in seg and "end" in seg:
+                    parsed_segments.append((float(seg["start"]), float(seg["end"])))
+    except Exception:
+        parsed_segments = []
+
+    sfx_resolved: list[tuple[Path, float, float]] = []
+    try:
+        raw_sfx = json.loads(sfx_tracks or "[]")
+        if isinstance(raw_sfx, list):
+            for s in raw_sfx[:16]:
+                if not isinstance(s, dict):
+                    continue
+                sp = resolve_sfx_path(uid, str(s.get("id") or ""))
+                if sp and sp.is_file():
+                    sfx_resolved.append((sp, max(0.0, float(s.get("time", 0.0))), max(0.05, min(2.0, float(s.get("volume", 1.0))))))
+    except Exception:
+        sfx_resolved = []
 
     try:
         src_path: Path | None = None
@@ -2485,10 +3226,11 @@ async def editor_render(
         final_dur = await asyncio.to_thread(
             _render_edited_video_sync,
             src_path, out_file,
-            trim_start, trim_end, speed, ratio,
+            trim_start, trim_end, parsed_segments or None, speed, ratio,
             lut if lut in COLOR_LUTS else "none",
-            brightness, contrast, saturation, warmth, vignette,
-            video_volume, tmp_audio, audio_offset, audio_volume, bool(audio_fade),
+            brightness, contrast, saturation, warmth, tint, shadows, highlights, vignette, grain,
+            video_volume, tmp_audio, audio_offset, music_delay, audio_volume, bool(audio_fade),
+            sfx_resolved,
         )
     except HTTPException:
         out_file.unlink(missing_ok=True)
@@ -2658,8 +3400,8 @@ async def stitch_clips(
 @app.post("/api/tasks/{job_id}/upscale", status_code=202)
 async def create_upscale(job_id: str, user: dict = Depends(current_user), target: str = Form("1080p")):
     uid = int(user["id"])
-    if not FAL_KEY:
-        raise HTTPException(503, "Апскейл не настроен: добавь FAL_KEY")
+    if not get_fal_key():
+        raise HTTPException(503, "Апскейл не настроен: добавь FAL_KEY в настройках или Railway")
     if target not in UPSCALE_TARGETS:
         raise HTTPException(400, f"Недопустимая цель: {target}")
     with db() as c:
@@ -2733,8 +3475,8 @@ async def create_image(
 ):
     uid = int(user["id"])
     prompt = prompt.strip()
-    if not GEMINI_API_KEY and not FAL_KEY:
-        raise HTTPException(503, "Nano Banana не настроен: добавь GEMINI_API_KEY или FAL_KEY")
+    if not get_gemini_key() and not get_fal_key():
+        raise HTTPException(503, "Nano Banana не настроен: добавь GEMINI_API_KEY или FAL_KEY в настройках")
     if not prompt:
         raise HTTPException(400, "Напиши промпт")
     if tier not in ("standard", "pro") or provider not in ("auto", "gemini", "fal"):
@@ -2885,15 +3627,20 @@ async def ai_director(
     idea: str = Form(""),
     mode: str = Form("video_prompt"),
     style: str = Form("cinematic"),
+    engine: str = Form("happywan"),
+    camera_cues: str = Form("[]"),
     duration: int = Form(5),
     source_image_ids: str = Form(""),
     photos: list[UploadFile] = File(default=[]),
 ):
-    if not GEMINI_API_KEY:
-        raise HTTPException(503, "Добавь GEMINI_API_KEY в Railway Variables для AI-режиссёра")
+    gem_key = get_gemini_key()
+    if not gem_key:
+        raise HTTPException(503, "Добавь GEMINI_API_KEY через кнопку «Настройки» (шестерёнка сверху) или в Railway Variables")
     uid = int(user["id"])
     idea = idea.strip()
     style_desc = DIRECTOR_STYLES.get(style, DIRECTOR_STYLES["cinematic"])
+    cam_ctx = compose_prompt_with_camera("", "", camera_cues)
+    eng_name = VIDEO_ENGINES.get(engine, VIDEO_ENGINES["happywan"])["name"]
     linked_imgs = resolve_source_images(uid, source_image_ids)
 
     parts: list[dict] = []
@@ -2914,12 +3661,13 @@ async def ai_director(
     if not idea and cnt == 0:
         raise HTTPException(400, "Напиши идею или прикрепи фото")
 
+    cam_note = f"\nЗапланированная хореография камеры: {cam_ctx}" if cam_ctx else ""
     if mode == "ideas":
         instruction = (
-            f"Ты — кинорежиссёр AI-продакшна. Стиль: {style_desc}. Длительность: {duration}с.\n"
+            f"Ты — кинорежиссёр AI-продакшна под модель {eng_name}. Стиль: {style_desc}. Длительность: {duration}с.{cam_note}\n"
             f"Идея: {idea or 'по референс-фото'}.\n"
             'Верни СТРОГО JSON: {"ideas": [{"title": "название (3-5 слов, рус)", '
-            '"prompt": "детальный кинопромпт (англ, 60-110 слов)", "note": "пояснение (1 предл, рус)"}]} (ровно 3 идеи).'
+            '"prompt": "детальный кинопромпт (англ, 65-115 слов, без лишних штампов, с чёткой визуальной динамикой)", "note": "пояснение (1 предл, рус)"}]} (ровно 3 идеи).'
         )
     elif mode == "image_prompt":
         instruction = (
@@ -2929,9 +3677,10 @@ async def ai_director(
         )
     else:
         instruction = (
-            f"Ты — режиссёр-постановщик (HappyWan / Kling / Seedance). Стиль: {style_desc}. Длительность: {duration}с.\n"
+            f"Ты — режиссёр-постановщик под модель {eng_name}. Стиль: {style_desc}. Длительность: {duration}с.{cam_note}\n"
             f"Идея: {idea or 'оживи референс-фото'}.\n"
-            'Верни СТРОГО JSON: {"prompt": "режиссёрский видео-промпт (англ, 70-130 слов)", "tip": "комментарий (1-2 предл, рус)"}'
+            "Если указана хореография камеры — органично встрой её и переходы между планами прямо в режиссёрский промпт так, чтобы видео-нейросеть идеально считала смену планов и свет.\n"
+            'Верни СТРОГО JSON: {"prompt": "режиссёрский видео-промпт (англ, 75-140 слов)", "tip": "комментарий (1-2 предл, рус)"}'
         )
     parts.append({"text": instruction})
 
@@ -2939,7 +3688,7 @@ async def ai_director(
     async with httpx.AsyncClient(timeout=60) as client:
         r = await client.post(
             url,
-            headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
+            headers={"x-goog-api-key": gem_key, "Content-Type": "application/json"},
             json={"contents": [{"role": "user", "parts": parts}], "generationConfig": {"responseMimeType": "application/json", "temperature": 0.8}},
         )
     if r.status_code >= 400:

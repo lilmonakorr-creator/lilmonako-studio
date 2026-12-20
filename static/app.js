@@ -15,7 +15,7 @@
   const $ = (id) => document.getElementById(id);
   const qsa = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  // Safe localStorage wrapper (works cleanly inside restricted WebViews)
+  // Safe localStorage wrapper
   const memStore = {};
   const safeStore = {
     get(k, fb = null) {
@@ -42,6 +42,7 @@
     sparkles: '<svg viewBox="0 0 24 24"><polygon points="12 3 14.5 9.5 21 12 14.5 14.5 12 21 9.5 14.5 3 12 9.5 9.5"/></svg>',
     repeat: '<svg viewBox="0 0 24 24"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 014-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 01-4 4H3"/></svg>',
     up: '<svg viewBox="0 0 24 24"><path d="M12 19V5m0 0l-6 6m6-6l6 6"/></svg>',
+    plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
     x: '<svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>',
     check: '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>',
     alert: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
@@ -97,50 +98,72 @@
     tracking_side: 'Side Track',
   };
 
+  const CAM_PROMPTS_EN = {
+    dolly_in: 'smooth cinematic dolly-in gliding closer to the subject with shallow depth of field',
+    dolly_out: 'measured cinematic pull-back dolly-out revealing the surrounding space',
+    orbit_360: 'fluid 360-degree orbital arc sweeping smoothly around the subject',
+    fpv_drone: 'dynamic high-speed FPV cinema drone fly-through with banking turns and deep parallax',
+    crash_zoom: 'sudden crisp cinema crash-zoom snapping tightly onto the focal subject',
+    crane_up: 'sweeping jib crane ascent rising high to reveal environmental scale',
+    handheld: 'intimate naturalistic handheld 35mm documentary camera with subtle organic motion',
+    bullet_time: 'ultra-slow-motion bullet-time arc gliding smoothly around suspended action',
+    tracking_side: 'crisp lateral Steadicam tracking shot moving parallel alongside the subject',
+  };
+
+  const CAM_TRANSITIONS = [
+    { id: 'smooth',      label: 'Плавный переход',   en: 'seamlessly flowing without a cut into' },
+    { id: 'whip_pan',    label: 'Whip-Pan свуш',     en: 'followed by a rapid horizontal whip-pan motion-blur transition into' },
+    { id: 'match_cut',   label: 'Match Cut',         en: 'cutting via a precision match-cut preserving subject silhouette into' },
+    { id: 'crash_cut',   label: 'Crash Zoom Cut',    en: 'snapping via an energetic crash-zoom push transition into' },
+    { id: 'hard_cut',    label: 'Склейка (Hard Cut)',en: 'then making a crisp cinematic hard cut to a new camera angle with' },
+    { id: 'light_flash', label: 'Свет / Вспышка',    en: 'bridged by a warm film light-leak flash transition into' },
+    { id: 'fade',        label: 'Затемнение (Fade)', en: 'briefly dipping through shadow before revealing' },
+  ];
+
+  const CAM_RECIPES = {
+    dolly_orbit:  [{ move: 'dolly_in', ratio: 0.48, tr: 'smooth' }, { move: 'orbit_360', ratio: 1.0, tr: 'smooth' }],
+    fpv_crash:    [{ move: 'fpv_drone', ratio: 0.62, tr: 'smooth' }, { move: 'crash_zoom', ratio: 1.0, tr: 'crash_cut' }],
+    whip_clip:    [{ move: 'tracking_side', ratio: 0.45, tr: 'smooth' }, { move: 'handheld', ratio: 0.78, tr: 'whip_pan' }, { move: 'dolly_in', ratio: 1.0, tr: 'light_flash' }],
+    match_bullet: [{ move: 'dolly_in', ratio: 0.45, tr: 'smooth' }, { move: 'bullet_time', ratio: 1.0, tr: 'match_cut' }],
+    crane_reveal: [{ move: 'handheld', ratio: 0.45, tr: 'smooth' }, { move: 'crane_up', ratio: 1.0, tr: 'smooth' }],
+  };
+
   const MODE_LABELS = {
-    r2v: 'R2V',
-    t2v: 'T2V',
-    i2v: 'A→B',
-    v2v_edit: 'V2V',
-    extend: 'Extend',
-    edit: 'Монтаж',
-    stitch: 'Склейка',
+    r2v: 'R2V', t2v: 'T2V', i2v: 'A→B', v2v_edit: 'V2V', extend: 'Extend', edit: 'Монтаж', stitch: 'Склейка',
   };
 
   const ENGINE_LABELS = {
-    happywan: 'HappyWan',
-    kling: 'Kling 3.0',
-    seedance: 'Seedance 2',
-    edit: 'Монтаж',
-    stitch: 'Склейка',
+    happywan: 'HappyWan', kling: 'Kling 3.0', seedance: 'Seedance 2', edit: 'Монтаж', stitch: 'Склейка',
   };
 
-  // Mirrors COLOR_LUTS from main.py for live CSS preview
+  // Mirrors COLOR_LUTS from main.py for live CSS preview & LUT frame thumbnails
   const LUT_PREVIEW = {
-    none:        { b: 0.00, c: 1.00, s: 1.00, warm: 0,   vig: 0,  hue: 0,   sepia: 0.00 },
-    kodak2383:   { b: 0.02, c: 1.14, s: 1.08, warm: 14,  vig: 22, hue: -3,  sepia: 0.12 },
-    teal_orange: { b: 0.00, c: 1.18, s: 1.18, warm: 10,  vig: 25, hue: -8,  sepia: 0.16 },
-    noir:        { b: -0.02,c: 1.32, s: 0.00, warm: 0,   vig: 42, hue: 0,   sepia: 0.00 },
-    cyber:       { b: 0.00, c: 1.16, s: 1.30, warm: -18, vig: 20, hue: 14,  sepia: 0.00 },
-    golden:      { b: 0.03, c: 1.08, s: 1.15, warm: 32,  vig: 28, hue: -6,  sepia: 0.24 },
+    none:        { b: 0.00, c: 1.00, s: 1.00, warm: 0,   tint: 0,   vig: 0,  hue: 0,   sepia: 0.00 },
+    kodak2383:   { b: 0.02, c: 1.14, s: 1.08, warm: 14,  tint: 4,   vig: 22, hue: -3,  sepia: 0.12 },
+    teal_orange: { b: 0.00, c: 1.18, s: 1.18, warm: 10,  tint: -4,  vig: 25, hue: -8,  sepia: 0.16 },
+    noir:        { b: -0.02,c: 1.32, s: 0.00, warm: 0,   tint: 0,   vig: 42, hue: 0,   sepia: 0.00 },
+    cyber:       { b: 0.00, c: 1.16, s: 1.30, warm: -18, tint: 14,  vig: 20, hue: 14,  sepia: 0.00 },
+    golden:      { b: 0.03, c: 1.08, s: 1.15, warm: 32,  tint: 6,   vig: 28, hue: -6,  sepia: 0.24 },
+    a24_matte:   { b: 0.05, c: 0.92, s: 0.86, warm: 8,   tint: -6,  vig: 18, hue: -2,  sepia: 0.08 },
+    bleach:      { b: -0.02,c: 1.38, s: 0.44, warm: -8,  tint: -4,  vig: 34, hue: 5,   sepia: 0.04 },
   };
 
   const state = {
-    mode: 'video',            // 'video' | 'image' | 'montage'
-    mobileView: 'create',     // 'create' | 'gallery'
-    montageSub: 'clip',       // 'clip' | 'stitch'
-    engine: 'happywan',       // 'happywan' | 'kling' | 'seedance'
-    genMode: 'r2v',           // 'r2v' | 't2v' | 'i2v' | 'v2v_edit' | 'extend'
+    mode: 'video',
+    mobileView: 'create',
+    edTab: 'cut',             // 'cut' | 'audio' | 'color' | 'stitch'
+    engine: 'happywan',
+    genMode: 'r2v',
     engines: JSON.parse(JSON.stringify(DEFAULT_ENGINES)),
     me: null,
     authed: false,
 
     // Video composer
-    videoPhotos: [],          // [{ file?, id?, url, name }]
-    endPhoto: null,           // { file?, id?, url, name }
-    sourceVideo: null,        // { file?, id?, url, name }
-    videoAudios: [],          // [{ file, url, name, duration, peaks }]
-    cameraCues: [],           // [{ move, start, end }]
+    videoPhotos: [],
+    endPhoto: null,
+    sourceVideo: null,
+    videoAudios: [],
+    cameraCues: [],           // [{ move, start, end, transition }]
     videoStyle: 'cinematic',
     videoPrevPrompt: '',
     videoRes: '720P',
@@ -148,36 +171,60 @@
     lastVideoJobId: null,
 
     // Nano Banana composer
-    nanoPhotos: [],           // [{ file?, id?, url, name }]
+    nanoPhotos: [],
     nanoStyle: 'cinematic',
     nanoPrevPrompt: '',
     nanoTier: 'standard',
     nanoRes: '1K',
     lastImageJobId: null,
 
-    // Direct Video Editor
+    // CapCut NLE Editor
     edJobId: null,
     edVideoFile: null,
     edVideoUrl: '',
     edSourceLabel: 'Не выбрано',
     edDuration: 0,
-    edTrimStart: 0,
-    edTrimEnd: 0,
+    edSegments: [],           // [{ id, start, end }] in source video seconds
+    edSelectedSegId: null,
+    edThumbs: [],             // dataURLs of extracted filmstrip frames
     edSpeed: 1,
+    edZoom: 1,
+    edPlayheadTl: 0,          // current timeline time in seconds
+    edLastTl: -1,             // for SFX trigger detection during playback
+    edPlaying: false,
+    edCompareOrig: false,
+
+    // Color Grading
     edLut: 'none',
     edBright: 0,
     edCont: 1,
     edSat: 1,
     edWarm: 0,
+    edTint: 0,
+    edShadows: 0,
+    edHighlights: 0,
     edVig: 0,
+    edGrain: 0,
+
+    // Audio A1 Music + A2 SFX
     edVidVol: 1,
     edAudVol: 1,
     edAudioFile: null,
     edAudioUrl: '',
     edAudioDuration: 0,
     edAudioOffset: 0,
+    edMusicDelay: 0,
     edAudioEl: null,
-    edPlaying: false,
+    edSfxClips: [],           // [{ uid, sfxId, title, url, duration, time, volume }]
+    edSelectedSfxUid: null,
+    edActiveSfxPlayers: [],
+
+    // SFX Library
+    sfxFolders: [],
+    sfxItems: [],
+    sfxActiveFolder: 'all',
+    sfxLoaded: false,
+    sfxAudition: null,        // { id, audio }
 
     // Stitcher
     stitchIds: [],
@@ -189,8 +236,8 @@
     savedPrompts: [],
     filter: 'all',
     search: '',
-    stageKey: null,           // 'video:<id>' | 'image:<id>'
-    stageVersion: 'orig',     // 'orig' | 'compare' | upscaleId
+    stageKey: null,
+    stageVersion: 'orig',
     lbKey: null,
     lbVersion: 'orig',
     pollTimer: null,
@@ -233,9 +280,7 @@
 
   function fmtClock(sec) {
     const s = Math.max(0, Math.floor(sec));
-    const m = Math.floor(s / 60);
-    const r = s % 60;
-    return `${m}:${String(r).padStart(2, '0')}`;
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   }
 
   function fmtTC(sec) {
@@ -243,6 +288,10 @@
     const m = Math.floor(s / 60);
     const r = (s % 60).toFixed(1).padStart(4, '0');
     return `${String(m).padStart(2, '0')}:${r}`;
+  }
+
+  function uidStr(prefix = 'id') {
+    return `${prefix}_${Math.random().toString(36).slice(2, 9)}`;
   }
 
   async function api(url, opts = {}) {
@@ -313,7 +362,7 @@
     });
   }
 
-  // ---------------- Mode, Mobile Dock & Subtabs ----------------
+  // ---------------- Mode, Mobile Dock & Montage Tool Tabs ----------------
 
   function setMode(mode, switchToCreateOnMobile = true) {
     if (!['video', 'image', 'montage'].includes(mode)) return;
@@ -331,8 +380,13 @@
 
     syncDockButtons();
     syncStageVisibility();
-    if (mode === 'montage' && state.montageSub === 'stitch') renderGallery();
-    if (mode !== 'montage' && state.edPlaying) stopEditorPlayback();
+    if (mode === 'montage') {
+      if (!state.sfxLoaded && state.authed) loadSfxLibrary();
+      if (state.edTab === 'stitch') renderGallery();
+      renderNleTimeline();
+    } else if (state.edPlaying) {
+      stopEditorPlayback();
+    }
   }
 
   function setMobileView(view) {
@@ -342,14 +396,20 @@
     if (view === 'gallery' && state.edPlaying) stopEditorPlayback();
   }
 
-  function setMontageSub(sub) {
-    state.montageSub = sub === 'stitch' ? 'stitch' : 'clip';
-    document.body.dataset.montageSub = state.montageSub;
-    $('subTabClip').classList.toggle('active', state.montageSub === 'clip');
-    $('subTabStitch').classList.toggle('active', state.montageSub === 'stitch');
-    $('montageClipControls').style.display = state.montageSub === 'clip' ? 'flex' : 'none';
-    $('montageStitchControls').style.display = state.montageSub === 'stitch' ? 'flex' : 'none';
-    if (state.montageSub !== 'clip' && state.edPlaying) stopEditorPlayback();
+  function setEdTab(tab) {
+    if (!['cut', 'audio', 'color', 'stitch'].includes(tab)) return;
+    state.edTab = tab;
+    document.body.dataset.edTab = tab;
+
+    qsa('#edToolTabs .ed-tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.edtab === tab));
+    $('edPaneCut').classList.toggle('active', tab === 'cut');
+    $('edPaneAudio').classList.toggle('active', tab === 'audio');
+    $('edPaneColor').classList.toggle('active', tab === 'color');
+    $('edPaneStitch').classList.toggle('active', tab === 'stitch');
+    $('edExportCard').style.display = tab === 'stitch' ? 'none' : '';
+
+    if (tab === 'audio' && !state.sfxLoaded && state.authed) loadSfxLibrary();
+    if (tab === 'stitch' && state.edPlaying) stopEditorPlayback();
     syncStageVisibility();
     renderGallery();
   }
@@ -363,12 +423,91 @@
   }
 
   function syncStageVisibility() {
-    const showEd = state.mode === 'montage' && state.montageSub === 'clip';
+    const showEd = state.mode === 'montage' && state.edTab !== 'stitch';
     $('editorMonitor').classList.toggle('show', showEd);
     if (showEd) {
       $('cinemaStage').classList.remove('show');
     } else {
       renderCinemaStage();
+    }
+  }
+
+  // ---------------- Settings & API Keys Modal ----------------
+
+  async function openSettingsModal() {
+    $('settingsModal').classList.add('open');
+    $('setGemMsg').textContent = '';
+    $('setGeminiInput').value = '';
+    $('setFalInput').value = '';
+    try {
+      const s = await api('/api/settings');
+      applySettingsStatus(s);
+    } catch (err) {
+      $('setGemMsg').textContent = err.message;
+    }
+  }
+
+  function closeSettingsModal() {
+    $('settingsModal').classList.remove('open');
+  }
+
+  function applySettingsStatus(s) {
+    if (!s) return;
+    $('setGemStatus').textContent = s.gemini_configured ? `Активен (${s.gemini_masked})` : 'Не задан';
+    $('setGemStatus').style.color = s.gemini_configured ? 'var(--green)' : 'var(--text-3)';
+    $('clearGeminiBtn').style.display = s.gemini_source === 'ui' ? '' : 'none';
+    $('setFalStatus').textContent = s.fal_configured ? `Активен (${s.fal_masked})` : 'Не задан';
+    $('setFalStatus').style.color = s.fal_configured ? 'var(--green)' : 'var(--text-3)';
+  }
+
+  async function testGeminiKey() {
+    const key = $('setGeminiInput').value.trim();
+    const msg = $('setGemMsg');
+    msg.style.color = 'var(--text-2)';
+    msg.textContent = 'Проверяем подключение к Gemini…';
+    $('testGeminiBtn').disabled = true;
+    try {
+      const res = await api('/api/settings/test-gemini', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ gemini_api_key: key || null }),
+      });
+      msg.style.color = 'var(--green)';
+      msg.textContent = res.message || 'Ключ Gemini подтверждён';
+    } catch (err) {
+      msg.style.color = 'var(--red)';
+      msg.textContent = err.message;
+    } finally {
+      $('testGeminiBtn').disabled = false;
+    }
+  }
+
+  async function saveApiSettings() {
+    const gem = $('setGeminiInput').value.trim();
+    const fal = $('setFalInput').value.trim();
+    if (!gem && !fal) {
+      closeSettingsModal();
+      return;
+    }
+    $('saveSettingsBtn').disabled = true;
+    try {
+      const payload = {};
+      if (gem) payload.gemini_api_key = gem;
+      if (fal) payload.fal_key = fal;
+      const res = await api('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      applySettingsStatus(res);
+      await refreshAll();
+      toast('API-ключи сохранены и активированы');
+      closeSettingsModal();
+    } catch (err) {
+      $('setGemMsg').style.color = 'var(--red)';
+      $('setGemMsg').textContent = err.message;
+    } finally {
+      $('saveSettingsBtn').disabled = false;
     }
   }
 
@@ -472,7 +611,6 @@
       audioWrap.style.display = 'none';
       ctaText.textContent = 'Продлить видео';
     } else {
-      // r2v
       if (eng === 'seedance') {
         titleEl.textContent = 'Мульти-референсы (@Image1 · видео · @Audio1)';
         srcSlot.style.display = '';
@@ -510,14 +648,31 @@
     $('nanoPriceLine').textContent = `~$${price.toFixed(2)}`;
   }
 
-  // ---------------- Live 3D Camera Motion Deck + Timed Cue Timeline ----------------
+  // ---------------- Camera Motion, 1-Click Recipes & AI-Readable Transitions ----------------
+
+  function applyCameraRecipe(recipeKey) {
+    const steps = CAM_RECIPES[recipeKey];
+    if (!steps) return;
+    const dur = Math.max(2, parseInt($('duration').value, 10) || 5);
+    let prevEnd = 0;
+    state.cameraCues = steps.map((s) => {
+      const en = Math.min(dur, Math.max(prevEnd + 0.5, Math.round(dur * s.ratio * 2) / 2));
+      const cue = { move: s.move, start: Math.round(prevEnd * 10) / 10, end: Math.round(en * 10) / 10, transition: s.tr || 'smooth' };
+      prevEnd = en;
+      return cue;
+    });
+    if (state.cameraCues.length) state.cameraCues[state.cameraCues.length - 1].end = dur;
+    renderCameraCues();
+    haptic('light');
+    toast('Сценарий камеры и переходы применены');
+  }
 
   function clampCameraCues(maxDur) {
     state.cameraCues = state.cameraCues
       .map((c) => {
         const st = Math.max(0, Math.min(maxDur - 0.5, Number(c.start) || 0));
         const en = Math.max(st + 0.5, Math.min(maxDur, Number(c.end) || maxDur));
-        return { move: c.move, start: Math.round(st * 10) / 10, end: Math.round(en * 10) / 10 };
+        return { move: c.move, start: Math.round(st * 10) / 10, end: Math.round(en * 10) / 10, transition: c.transition || 'smooth' };
       })
       .filter((c) => c.end > c.start);
     renderCameraCues();
@@ -534,13 +689,11 @@
     let end = Math.min(dur, Math.max(2, Math.round((dur / 2) * 2) / 2));
 
     if (state.cameraCues.length > 0) {
-      const sorted = [...state.cameraCues].sort((a, b) => a.end - b.end);
-      const last = sorted[sorted.length - 1];
+      const last = state.cameraCues[state.cameraCues.length - 1];
       if (last.end < dur - 0.5) {
         start = last.end;
         end = dur;
       } else {
-        // Split the last segment neatly to make room
         const mid = Math.round(((last.start + last.end) / 2) * 2) / 2;
         if (mid > last.start && mid < last.end) {
           last.end = mid;
@@ -552,9 +705,29 @@
         }
       }
     }
-    state.cameraCues.push({ move, start: Math.round(start * 10) / 10, end: Math.round(end * 10) / 10 });
+    state.cameraCues.push({
+      move,
+      start: Math.round(start * 10) / 10,
+      end: Math.round(end * 10) / 10,
+      transition: state.cameraCues.length > 0 ? 'smooth' : 'smooth',
+    });
     renderCameraCues();
     haptic('light');
+  }
+
+  function compileAiCameraPreview() {
+    if (!state.cameraCues.length) return '';
+    if (state.cameraCues.length === 1) {
+      const c0 = state.cameraCues[0];
+      return `Cinematography (${c0.start}s-${c0.end}s): Execute a ${CAM_PROMPTS_EN[c0.move]}, maintaining natural camera inertia, consistent lighting, and smooth motion.`;
+    }
+    const parts = state.cameraCues.map((c, idx) => {
+      const span = `(${c.start}s-${c.end}s)`;
+      if (idx === 0) return `Start ${span} with a ${CAM_PROMPTS_EN[c.move]}`;
+      const tr = CAM_TRANSITIONS.find((x) => x.id === c.transition) || CAM_TRANSITIONS[0];
+      return `${tr.en} ${span} a ${CAM_PROMPTS_EN[c.move]}`;
+    });
+    return `Cinematography & camera choreography: ${parts.join('; ')}. Maintain coherent subject identity, natural camera physics, and seamless visual continuity.`;
   }
 
   function renderCameraCues() {
@@ -564,10 +737,12 @@
 
     const vis = $('camTrackVis');
     const list = $('camCueList');
+    const prevEl = $('camAiPreview');
 
     if (!state.cameraCues.length) {
       vis.innerHTML = '';
-      list.innerHTML = '<span style="font-size:11px;color:var(--text-3)">Нажми на любую карточку выше, чтобы задать движение камеры в нужный момент ролика</span>';
+      list.innerHTML = '<span style="font-size:11px;color:var(--text-3)">Выбери готовый сценарий камеры выше или кликай по карточкам — между шагами появятся переходы</span>';
+      prevEl.textContent = '';
       return;
     }
 
@@ -578,19 +753,42 @@
       return `<div class="cam-seg" style="left:${leftPct.toFixed(1)}%;width:${widthPct.toFixed(1)}%" title="${esc(label)} ${c.start}-${c.end}с">${esc(label)} ${c.start}-${c.end}с</div>`;
     }).join('');
 
-    list.innerHTML = state.cameraCues.map((c, idx) => `
-      <div class="cam-cue-row" data-cidx="${idx}">
-        <span class="cam-cue-name">${esc(CAM_LABELS[c.move] || c.move)}</span>
-        <div class="cam-cue-time">
-          <span>с</span>
-          <input type="number" class="cue-st" min="0" max="${dur}" step="0.5" value="${c.start}">
-          <span>до</span>
-          <input type="number" class="cue-en" min="0.5" max="${dur}" step="0.5" value="${c.end}">
-          <span>сек</span>
+    let html = '';
+    state.cameraCues.forEach((c, idx) => {
+      if (idx > 0) {
+        const opts = CAM_TRANSITIONS.map((t) => `<option value="${esc(t.id)}"${t.id === (c.transition || 'smooth') ? ' selected' : ''}>Переход: ${esc(t.label)}</option>`).join('');
+        html += `
+          <div class="cam-transition-row" data-tidx="${idx}">
+            <span class="cam-transition-line"></span>
+            <select class="cue-tr-sel">${opts}</select>
+          </div>
+        `;
+      }
+      html += `
+        <div class="cam-cue-row" data-cidx="${idx}">
+          <span class="cam-cue-name">${idx + 1}. ${esc(CAM_LABELS[c.move] || c.move)}</span>
+          <div class="cam-cue-time">
+            <span>с</span>
+            <input type="number" class="cue-st" min="0" max="${dur}" step="0.5" value="${c.start}">
+            <span>до</span>
+            <input type="number" class="cue-en" min="0.5" max="${dur}" step="0.5" value="${c.end}">
+            <span>с</span>
+          </div>
+          <button type="button" class="btn-xs danger cue-rm" style="padding:3px 6px" title="Убрать">${ICO.x}</button>
         </div>
-        <button type="button" class="btn-xs danger cue-rm" style="padding:3px 6px" title="Убрать">${ICO.x}</button>
-      </div>
-    `).join('');
+      `;
+    });
+    list.innerHTML = html;
+
+    prevEl.textContent = compileAiCameraPreview();
+
+    list.querySelectorAll('.cam-transition-row').forEach((row) => {
+      const idx = parseInt(row.dataset.tidx, 10);
+      row.querySelector('.cue-tr-sel').addEventListener('change', (e) => {
+        state.cameraCues[idx].transition = e.target.value;
+        prevEl.textContent = compileAiCameraPreview();
+      });
+    });
 
     list.querySelectorAll('.cam-cue-row').forEach((row) => {
       const idx = parseInt(row.dataset.cidx, 10);
@@ -612,16 +810,13 @@
     });
   }
 
-  // ---------------- Media Slots (Photos, End Frame, Source Video, Audio) ----------------
+  // ---------------- Media Slots & Audio Waveforms ----------------
 
   function addPhotoFiles(listKey, files, maxCount = 8) {
     const arr = state[listKey];
     for (const f of Array.from(files || [])) {
       if (!f) continue;
-      if (arr.length >= maxCount) {
-        toast(`Максимум ${maxCount} фото`);
-        break;
-      }
+      if (arr.length >= maxCount) { toast(`Максимум ${maxCount} фото`); break; }
       arr.push({ file: f, url: URL.createObjectURL(f), name: f.name || 'image.png' });
     }
     if (listKey === 'videoPhotos') renderVideoThumbs();
@@ -642,28 +837,22 @@
           </div>` : ''}
       </div>
     `).join('');
-
-    wrap.querySelectorAll('.thumb-rm').forEach((b) => {
-      b.addEventListener('click', () => {
-        const i = parseInt(b.dataset.rm, 10);
-        const item = state.videoPhotos[i];
-        if (item && item.file && item.url) URL.revokeObjectURL(item.url);
-        state.videoPhotos.splice(i, 1);
-        renderVideoThumbs();
-      });
-    });
-    wrap.querySelectorAll('[data-mv]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const i = parseInt(b.dataset.mv, 10);
-        const dir = parseInt(b.dataset.dir, 10);
-        const ni = i + dir;
-        if (ni < 0 || ni >= state.videoPhotos.length) return;
-        const tmp = state.videoPhotos[i];
-        state.videoPhotos[i] = state.videoPhotos[ni];
-        state.videoPhotos[ni] = tmp;
-        renderVideoThumbs();
-      });
-    });
+    wrap.querySelectorAll('.thumb-rm').forEach((b) => b.addEventListener('click', () => {
+      const i = parseInt(b.dataset.rm, 10);
+      const item = state.videoPhotos[i];
+      if (item && item.file && item.url) URL.revokeObjectURL(item.url);
+      state.videoPhotos.splice(i, 1);
+      renderVideoThumbs();
+    }));
+    wrap.querySelectorAll('[data-mv]').forEach((b) => b.addEventListener('click', () => {
+      const i = parseInt(b.dataset.mv, 10);
+      const ni = i + parseInt(b.dataset.dir, 10);
+      if (ni < 0 || ni >= state.videoPhotos.length) return;
+      const tmp = state.videoPhotos[i];
+      state.videoPhotos[i] = state.videoPhotos[ni];
+      state.videoPhotos[ni] = tmp;
+      renderVideoThumbs();
+    }));
   }
 
   function renderEndPhoto() {
@@ -713,15 +902,13 @@
         <button type="button" class="thumb-rm" data-rm="${idx}" title="Убрать">×</button>
       </div>
     `).join('');
-    wrap.querySelectorAll('.thumb-rm').forEach((b) => {
-      b.addEventListener('click', () => {
-        const i = parseInt(b.dataset.rm, 10);
-        const item = state.nanoPhotos[i];
-        if (item && item.file && item.url) URL.revokeObjectURL(item.url);
-        state.nanoPhotos.splice(i, 1);
-        renderNanoThumbs();
-      });
-    });
+    wrap.querySelectorAll('.thumb-rm').forEach((b) => b.addEventListener('click', () => {
+      const i = parseInt(b.dataset.rm, 10);
+      const item = state.nanoPhotos[i];
+      if (item && item.file && item.url) URL.revokeObjectURL(item.url);
+      state.nanoPhotos.splice(i, 1);
+      renderNanoThumbs();
+    }));
   }
 
   async function decodeWaveformPeaks(file, bars = 72) {
@@ -776,10 +963,7 @@
   async function addVideoAudioFiles(files) {
     for (const f of Array.from(files || [])) {
       if (!f) continue;
-      if (state.videoAudios.length >= 2) {
-        toast('Максимум 2 аудиодорожки');
-        break;
-      }
+      if (state.videoAudios.length >= 2) { toast('Максимум 2 аудиодорожки'); break; }
       const url = URL.createObjectURL(f);
       const item = { file: f, url, name: f.name || 'audio.mp3', duration: 0, peaks: [] };
       state.videoAudios.push(item);
@@ -835,24 +1019,8 @@
         state.activeAudioPreview = { item, audio: au, btn: playBtn, canvas };
         playBtn.innerHTML = ICO.pause;
         au.play().catch(() => {});
-        au.addEventListener('timeupdate', () => {
-          const prog = au.duration ? au.currentTime / au.duration : 0;
-          drawWaveform(canvas, item.peaks, prog, accent);
-        });
-        au.addEventListener('ended', () => {
-          playBtn.innerHTML = ICO.play;
-          drawWaveform(canvas, item.peaks, 0, accent);
-          state.activeAudioPreview = null;
-        });
-      });
-
-      canvas.addEventListener('click', (e) => {
-        if (!state.activeAudioPreview || state.activeAudioPreview.item !== item) return;
-        const rect = canvas.getBoundingClientRect();
-        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-        if (state.activeAudioPreview.audio.duration) {
-          state.activeAudioPreview.audio.currentTime = ratio * state.activeAudioPreview.audio.duration;
-        }
+        au.addEventListener('timeupdate', () => drawWaveform(canvas, item.peaks, au.duration ? au.currentTime / au.duration : 0, accent));
+        au.addEventListener('ended', () => { playBtn.innerHTML = ICO.play; drawWaveform(canvas, item.peaks, 0, accent); state.activeAudioPreview = null; });
       });
 
       chip.querySelector('.audio-rm').addEventListener('click', () => {
@@ -869,19 +1037,12 @@
 
   function wireDropZone(el, onFiles) {
     if (!el) return;
-    ['dragenter', 'dragover'].forEach((ev) => {
-      el.addEventListener(ev, (e) => { e.preventDefault(); el.classList.add('dragover'); });
-    });
-    ['dragleave', 'drop'].forEach((ev) => {
-      el.addEventListener(ev, (e) => { e.preventDefault(); el.classList.remove('dragover'); });
-    });
-    el.addEventListener('drop', (e) => {
-      const files = e.dataTransfer && e.dataTransfer.files;
-      if (files && files.length) onFiles(files);
-    });
+    ['dragenter', 'dragover'].forEach((ev) => el.addEventListener(ev, (e) => { e.preventDefault(); el.classList.add('dragover'); }));
+    ['dragleave', 'drop'].forEach((ev) => el.addEventListener(ev, (e) => { e.preventDefault(); el.classList.remove('dragover'); }));
+    el.addEventListener('drop', (e) => { if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) onFiles(e.dataTransfer.files); });
   }
 
-  // ---------------- Saved Prompt Vault ----------------
+  // ---------------- Saved Prompt Vault & AI Director ----------------
 
   async function loadSavedPrompts() {
     try {
@@ -893,7 +1054,7 @@
   function renderSavedPrompts() {
     const list = $('savedPromptsList');
     if (!state.savedPrompts.length) {
-      list.innerHTML = '<div style="font-size:11.5px;color:var(--text-3);padding:4px 2px">Пока нет сохранённых шаблонов. Введи сценарий и сохрани его здесь.</div>';
+      list.innerHTML = '<div style="font-size:11.5px;color:var(--text-3);padding:4px 2px">Пока нет сохранённых шаблонов.</div>';
       return;
     }
     list.innerHTML = state.savedPrompts.map((p) => `
@@ -910,8 +1071,7 @@
       const pid = row.dataset.pid;
       const item = state.savedPrompts.find((x) => x.id === pid);
       row.addEventListener('click', (e) => {
-        if (e.target.closest('.sp-del')) return;
-        if (!item) return;
+        if (e.target.closest('.sp-del') || !item) return;
         $('videoPrompt').value = item.prompt;
         $('videoPromptCount').textContent = item.prompt.length;
         $('promptVaultDrawer').classList.remove('show');
@@ -933,12 +1093,11 @@
     const title = $('savePromptTitle').value.trim();
     const prompt = $('videoPrompt').value.trim();
     if (!prompt) { toast('Сначала напиши сценарий'); return; }
-    const finalTitle = title || prompt.slice(0, 36);
     try {
       const created = await api('/api/prompts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: finalTitle, prompt, kind: 'video' }),
+        body: JSON.stringify({ title: title || prompt.slice(0, 36), prompt, kind: 'video' }),
       });
       state.savedPrompts.unshift(created);
       $('savePromptTitle').value = '';
@@ -947,9 +1106,13 @@
     } catch (err) { toast(err.message); }
   }
 
-  // ---------------- AI Director (Gemini) ----------------
-
   async function runDirector(kind, mode) {
+    if (state.me && !state.me.director_enabled) {
+      toast('Вставь GEMINI_API_KEY в настройках, чтобы включить AI-режиссёра');
+      openSettingsModal();
+      return;
+    }
+
     const isImg = kind === 'image';
     const ta = isImg ? $('nanoPrompt') : $('videoPrompt');
     const tipEl = isImg ? $('imageDirectorTip') : $('videoDirectorTip');
@@ -959,15 +1122,14 @@
     const style = isImg ? state.nanoStyle : state.videoStyle;
 
     const idea = ta.value.trim();
-    if (!idea && !photos.length) {
-      toast('Напиши идею или прикрепи фото-референс');
-      return;
-    }
+    if (!idea && !photos.length) { toast('Напиши идею или прикрепи фото-референс'); return; }
 
     const fd = new FormData();
     fd.append('idea', idea);
     fd.append('mode', mode);
     fd.append('style', style);
+    fd.append('engine', state.engine);
+    fd.append('camera_cues', JSON.stringify(state.cameraCues));
     fd.append('duration', String($('duration').value || 5));
 
     const srcIds = photos.filter((p) => p.id).map((p) => p.id);
@@ -1006,10 +1168,7 @@
         ta.value = res.prompt;
         (isImg ? $('nanoPromptCount') : $('videoPromptCount')).textContent = ta.value.length;
         undoBtn.style.display = '';
-        if (res.tip) {
-          tipEl.textContent = res.tip;
-          tipEl.classList.add('show');
-        }
+        if (res.tip) { tipEl.textContent = res.tip; tipEl.classList.add('show'); }
         toast('Промпт улучшен режиссёром Gemini');
       }
     } catch (err) {
@@ -1028,7 +1187,7 @@
     const hasSrcVid = Boolean(state.sourceVideo);
 
     if ((gm === 'v2v_edit' || gm === 'extend') && !hasSrcVid) {
-      toast('Загрузи исходное видео или нажми «В V2V» в галерее');
+      toast('Загрузи исходное видео или нажми «V2V» в галерее');
       return;
     }
     if (!prompt && !state.videoPhotos.length && !hasSrcVid) {
@@ -1085,11 +1244,7 @@
 
   async function submitImage() {
     const prompt = $('nanoPrompt').value.trim();
-    if (!prompt) {
-      toast('Напиши промпт для Nano Banana');
-      return;
-    }
-
+    if (!prompt) { toast('Напиши промпт для Nano Banana'); return; }
     const btn = $('startImageBtn');
     btn.disabled = true;
 
@@ -1099,7 +1254,6 @@
     fd.append('provider', $('nanoProvider').value || 'auto');
     fd.append('aspect_ratio', $('nanoAspect').value || 'auto');
     fd.append('resolution', state.nanoRes);
-
     const srcIds = state.nanoPhotos.filter((p) => p.id).map((p) => p.id);
     if (srcIds.length) fd.append('source_image_ids', JSON.stringify(srcIds));
     state.nanoPhotos.filter((p) => p.file).forEach((p) => fd.append('photos', p.file));
@@ -1119,7 +1273,550 @@
     }
   }
 
-  // ---------------- Direct Video Montage & Color Grading Studio ----------------
+  // ---------------- Categorized SFX Folder Library ----------------
+
+  async function loadSfxLibrary() {
+    try {
+      const data = await api('/api/sfx');
+      state.sfxFolders = data.folders || [];
+      state.sfxItems = data.items || [];
+      state.sfxLoaded = true;
+      renderSfxLibrary();
+    } catch (_) {
+      $('sfxList').innerHTML = '<div style="font-size:11.5px;color:var(--text-3);padding:8px">Не удалось загрузить папку звуков</div>';
+    }
+  }
+
+  function stopSfxAudition() {
+    if (state.sfxAudition) {
+      state.sfxAudition.audio.pause();
+      state.sfxAudition = null;
+      qsa('#sfxList .sfx-row.playing').forEach((r) => {
+        r.classList.remove('playing');
+        const b = r.querySelector('.sfx-play');
+        if (b) b.innerHTML = ICO.play;
+      });
+    }
+  }
+
+  function auditionSfx(item, rowEl) {
+    if (state.sfxAudition && state.sfxAudition.id === item.id) {
+      stopSfxAudition();
+      return;
+    }
+    stopSfxAudition();
+    const au = new Audio(item.url);
+    state.sfxAudition = { id: item.id, audio: au };
+    if (rowEl) {
+      rowEl.classList.add('playing');
+      const b = rowEl.querySelector('.sfx-play');
+      if (b) b.innerHTML = ICO.pause;
+    }
+    au.play().catch(() => {});
+    au.addEventListener('ended', stopSfxAudition);
+  }
+
+  function addSfxToTimeline(item) {
+    const total = getTotalTimelineDur();
+    const t = total > 0 ? Math.max(0, Math.min(Math.max(0, total - 0.1), state.edPlayheadTl)) : 0;
+    const clip = {
+      uid: uidStr('sfx'),
+      sfxId: item.id,
+      title: item.title,
+      url: item.url,
+      duration: item.duration || 1.0,
+      time: Math.round(t * 20) / 20,
+      volume: 1.0,
+    };
+    state.edSfxClips.push(clip);
+    state.edSelectedSfxUid = clip.uid;
+    renderNleTimeline();
+    renderSfxInspector();
+    // Crisp instant audition
+    const au = new Audio(item.url);
+    au.volume = 0.7;
+    au.play().catch(() => {});
+    haptic('light');
+    toast(`«${item.title}» добавлен на A2 (${clip.time.toFixed(2)}с)`);
+  }
+
+  function renderSfxLibrary() {
+    const fbar = $('sfxFolderBar');
+    const folders = [{ id: 'all', label: 'Все' }, ...state.sfxFolders];
+    fbar.innerHTML = folders.map((f) => (
+      `<button type="button" class="sfx-folder-btn${state.sfxActiveFolder === f.id ? ' active' : ''}" data-sf="${esc(f.id)}">${esc(f.label)}</button>`
+    )).join('');
+    fbar.querySelectorAll('.sfx-folder-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.sfxActiveFolder = b.dataset.sf;
+        renderSfxLibrary();
+      });
+    });
+
+    const list = $('sfxList');
+    const items = state.sfxActiveFolder === 'all'
+      ? state.sfxItems
+      : state.sfxItems.filter((x) => x.folder === state.sfxActiveFolder);
+
+    if (!items.length) {
+      list.innerHTML = '<div style="font-size:11.5px;color:var(--text-3);padding:10px 4px">В этой папке пока пусто. Нажми «+ Свой звук» выше, чтобы загрузить MP3/WAV.</div>';
+      return;
+    }
+
+    list.innerHTML = items.map((it) => `
+      <div class="sfx-row${state.sfxAudition && state.sfxAudition.id === it.id ? ' playing' : ''}" data-sid="${esc(it.id)}">
+        <button type="button" class="sfx-play" title="Прослушать">${state.sfxAudition && state.sfxAudition.id === it.id ? ICO.pause : ICO.play}</button>
+        <div class="sfx-meta">
+          <div class="sfx-title">${esc(it.title)}</div>
+          <div class="sfx-desc">${esc(it.desc || '')}</div>
+        </div>
+        <span class="sfx-dur">${Number(it.duration || 1).toFixed(1)}с</span>
+        <button type="button" class="btn-xs accent sfx-add" title="Добавить на таймлайн в позицию курсора">${ICO.plus}</button>
+        ${!it.builtin ? `<button type="button" class="btn-xs danger sfx-del" style="padding:4px 6px" title="Удалить">${ICO.x}</button>` : ''}
+      </div>
+    `).join('');
+
+    list.querySelectorAll('.sfx-row').forEach((row) => {
+      const item = state.sfxItems.find((x) => x.id === row.dataset.sid);
+      if (!item) return;
+      row.querySelector('.sfx-play').addEventListener('click', () => auditionSfx(item, row));
+      row.querySelector('.sfx-add').addEventListener('click', () => addSfxToTimeline(item));
+      const del = row.querySelector('.sfx-del');
+      if (del) {
+        del.addEventListener('click', async () => {
+          try {
+            await api(`/api/sfx/${item.id}`, { method: 'DELETE' });
+            state.sfxItems = state.sfxItems.filter((x) => x.id !== item.id);
+            renderSfxLibrary();
+            toast('Звук удалён');
+          } catch (err) { toast(err.message); }
+        });
+      }
+    });
+  }
+
+  async function uploadCustomSfx(file) {
+    if (!file) return;
+    const fd = new FormData();
+    fd.append('audio', file);
+    fd.append('folder', 'custom');
+    fd.append('title', file.name.replace(/\.[^.]+$/, '').slice(0, 60));
+    try {
+      const created = await api('/api/sfx/upload', { method: 'POST', body: fd });
+      state.sfxItems.push(created);
+      state.sfxActiveFolder = 'custom';
+      renderSfxLibrary();
+      toast(`Звук «${created.title}» добавлен в «Мои звуки»`);
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+
+  // ---------------- CapCut Multi-Track NLE Timeline & Filmstrip ----------------
+
+  function getTotalTimelineDur() {
+    if (!state.edSegments.length) return Math.max(0, state.edDuration / state.edSpeed);
+    const raw = state.edSegments.reduce((acc, s) => acc + Math.max(0, s.end - s.start), 0);
+    return Math.max(0.1, raw / state.edSpeed);
+  }
+
+  function timelineToSource(tlSec) {
+    if (!state.edSegments.length) return { segIdx: 0, srcTime: Math.max(0, tlSec * state.edSpeed) };
+    let acc = 0;
+    for (let i = 0; i < state.edSegments.length; i++) {
+      const s = state.edSegments[i];
+      const segTl = (s.end - s.start) / state.edSpeed;
+      if (tlSec <= acc + segTl || i === state.edSegments.length - 1) {
+        const local = Math.max(0, Math.min(segTl, tlSec - acc));
+        return { segIdx: i, srcTime: s.start + local * state.edSpeed };
+      }
+      acc += segTl;
+    }
+    const last = state.edSegments[state.edSegments.length - 1];
+    return { segIdx: state.edSegments.length - 1, srcTime: last.end };
+  }
+
+  function sourceToTimeline(srcSec) {
+    if (!state.edSegments.length) return Math.max(0, srcSec / state.edSpeed);
+    let acc = 0;
+    for (let i = 0; i < state.edSegments.length; i++) {
+      const s = state.edSegments[i];
+      if (srcSec >= s.start - 0.03 && srcSec <= s.end + 0.03) {
+        return acc + Math.max(0, srcSec - s.start) / state.edSpeed;
+      }
+      acc += (s.end - s.start) / state.edSpeed;
+    }
+    return state.edPlayheadTl;
+  }
+
+  function seekTimeline(tlSec) {
+    const total = getTotalTimelineDur();
+    const clamped = Math.max(0, Math.min(total, tlSec));
+    state.edPlayheadTl = clamped;
+    const { srcTime } = timelineToSource(clamped);
+    const vid = $('edPreviewVideo');
+    if (state.edVideoUrl && isFinite(srcTime)) {
+      try { vid.currentTime = srcTime; } catch (_) {}
+    }
+    updatePlayheadVisual();
+  }
+
+  function updatePlayheadVisual() {
+    const total = Math.max(0.1, getTotalTimelineDur());
+    const pct = Math.max(0, Math.min(100, (state.edPlayheadTl / total) * 100));
+    const ph = $('nlePlayhead');
+    if (ph) ph.style.left = `${pct.toFixed(3)}%`;
+    $('edTimecode').textContent = `${fmtTC(state.edPlayheadTl)} / ${fmtTC(total)}`;
+    $('edCutSummary').textContent = `Итог: ${total.toFixed(1)}с`;
+    $('edSegSummary').textContent = `Сегментов на V1: ${state.edSegments.length || 0} · SFX на A2: ${state.edSfxClips.length}`;
+  }
+
+  async function extractVideoFilmstrip(url, dur) {
+    state.edThumbs = [];
+    if (!url || !dur) return;
+    try {
+      const v = document.createElement('video');
+      v.muted = true;
+      v.playsInline = true;
+      v.crossOrigin = 'anonymous';
+      v.src = url;
+      await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = rej; setTimeout(res, 2500); });
+      const canvas = document.createElement('canvas');
+      canvas.width = 144;
+      canvas.height = 84;
+      const ctx = canvas.getContext('2d');
+      const count = 8;
+      const thumbs = [];
+      for (let i = 0; i < count; i++) {
+        const t = Math.min(Math.max(0.05, dur - 0.08), (dur * (i + 0.5)) / count);
+        v.currentTime = t;
+        await new Promise((res) => { v.onseeked = res; setTimeout(res, 450); });
+        ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+        thumbs.push(canvas.toDataURL('image/jpeg', 0.65));
+      }
+      state.edThumbs = thumbs;
+      updateLutThumbnails();
+      renderNleTimeline();
+    } catch (_) {}
+  }
+
+  function buildCssFilterForLut(lutKey, fine = false) {
+    const base = LUT_PREVIEW[lutKey] || LUT_PREVIEW.none;
+    const br = fine ? state.edBright + state.edShadows * 0.08 + state.edHighlights * 0.06 : 0;
+    const co = fine ? state.edCont * (1 + state.edHighlights * 0.12 - state.edShadows * 0.08) : 1;
+    const sa = fine ? state.edSat : 1;
+    const wm = fine ? state.edWarm : 0;
+    const tn = fine ? state.edTint : 0;
+
+    const b = Math.max(0.55, Math.min(1.5, 1 + base.b + br));
+    const c = Math.max(0.5, Math.min(1.85, base.c * co));
+    const s = base.s === 0 ? 0 : Math.max(0, Math.min(2.4, base.s * sa));
+    const warmTotal = Math.max(-100, Math.min(100, base.warm + wm));
+    const tintTotal = Math.max(-80, Math.min(80, (base.tint || 0) + tn));
+    const sepia = Math.max(0, Math.min(0.6, base.sepia + (warmTotal > 0 ? warmTotal * 0.004 : 0)));
+    const hue = base.hue + (warmTotal < 0 ? Math.abs(warmTotal) * 0.25 : -warmTotal * 0.07) + tintTotal * 0.35;
+    return `brightness(${b.toFixed(2)}) contrast(${c.toFixed(2)}) saturate(${s.toFixed(2)}) sepia(${sepia.toFixed(2)}) hue-rotate(${hue.toFixed(1)}deg)`;
+  }
+
+  function updateLutThumbnails() {
+    const frameUrl = state.edThumbs[Math.floor(state.edThumbs.length / 2)] || state.edThumbs[0] || '';
+    qsa('#edLutGrid .lut-btn').forEach((btn) => {
+      const thumb = btn.querySelector('.lut-thumb');
+      if (!thumb) return;
+      if (frameUrl) thumb.style.backgroundImage = `url("${frameUrl}")`;
+      thumb.style.filter = buildCssFilterForLut(btn.dataset.lut, false);
+    });
+  }
+
+  function applyEditorColorFilter() {
+    const vid = $('edPreviewVideo');
+    const vigEl = $('edVignetteOverlay');
+    const grainEl = $('edGrainOverlay');
+    if (state.edCompareOrig) {
+      vid.style.filter = 'none';
+      vigEl.style.opacity = '0';
+      grainEl.style.opacity = '0';
+      return;
+    }
+    const base = LUT_PREVIEW[state.edLut] || LUT_PREVIEW.none;
+    vid.style.filter = buildCssFilterForLut(state.edLut, true);
+    const vigTotal = Math.max(0, Math.min(100, base.vig + state.edVig));
+    vigEl.style.opacity = ((vigTotal / 100) * 0.92).toFixed(2);
+    grainEl.style.opacity = Math.min(0.45, state.edGrain / 65).toFixed(2);
+  }
+
+  function renderNleTimeline() {
+    const lanes = $('nleLanes');
+    const ruler = $('nleRuler');
+    const vTrack = $('nleVideoTrack');
+    const mTrack = $('nleMusicTrack');
+    const sTrack = $('nleSfxTrack');
+    if (!lanes) return;
+
+    const total = Math.max(1, getTotalTimelineDur());
+    lanes.style.width = `${Math.round(state.edZoom * 100)}%`;
+
+    // Ruler ticks
+    const step = total <= 6 ? 1 : (total <= 18 ? 2 : 5);
+    let rHtml = '';
+    for (let t = 0; t <= total + 0.001; t += step) {
+      const pct = (t / total) * 100;
+      if (pct > 98 && t > 0) continue;
+      rHtml += `<div class="nle-tick" style="left:${pct.toFixed(2)}%">${t}с</div>`;
+    }
+    ruler.innerHTML = rHtml;
+
+    // V1 Video Filmstrip Segments
+    if (!state.edSegments.length) {
+      vTrack.innerHTML = '<div class="nle-lane-hint">Загрузи видео, чтобы появилась плёнка кадров</div>';
+    } else {
+      let acc = 0;
+      vTrack.innerHTML = state.edSegments.map((seg, idx) => {
+        const segTl = (seg.end - seg.start) / state.edSpeed;
+        const leftPct = (acc / total) * 100;
+        const widthPct = Math.max(3, (segTl / total) * 100);
+        acc += segTl;
+        const sel = seg.id === state.edSelectedSegId ? ' selected' : '';
+        const stripImgs = state.edThumbs.length
+          ? `<div class="nle-filmstrip">${state.edThumbs.map((u) => `<img src="${u}" alt="">`).join('')}</div>`
+          : '';
+        return `
+          <div class="nle-vclip${sel}" data-segid="${esc(seg.id)}" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%">
+            ${stripImgs}
+            <div class="clip-handle left" data-edge="left" title="Тяни, чтобы обрезать начало"></div>
+            <span class="nle-vclip-label">#${idx + 1} · ${seg.start.toFixed(1)}–${seg.end.toFixed(1)}с</span>
+            <div class="clip-handle right" data-edge="right" title="Тяни, чтобы обрезать конец"></div>
+          </div>
+        `;
+      }).join('');
+
+      vTrack.querySelectorAll('.nle-vclip').forEach((el) => {
+        const segId = el.dataset.segid;
+        el.addEventListener('pointerdown', (e) => {
+          const handle = e.target.closest('.clip-handle');
+          state.edSelectedSegId = segId;
+          vTrack.querySelectorAll('.nle-vclip').forEach((c) => c.classList.toggle('selected', c.dataset.segid === segId));
+          if (!handle) return;
+          e.stopPropagation();
+          const edge = handle.dataset.edge;
+          const seg = state.edSegments.find((s) => s.id === segId);
+          if (!seg) return;
+          const startX = e.clientX;
+          const origStart = seg.start;
+          const origEnd = seg.end;
+          const laneW = lanes.getBoundingClientRect().width || 600;
+          handle.setPointerCapture(e.pointerId);
+
+          const onMove = (ev) => {
+            const dxSec = ((ev.clientX - startX) / laneW) * total * state.edSpeed;
+            if (edge === 'left') {
+              seg.start = Math.round(Math.max(0, Math.min(origEnd - 0.3, origStart + dxSec)) * 20) / 20;
+              $('edPreviewVideo').currentTime = seg.start;
+            } else {
+              seg.end = Math.round(Math.max(origStart + 0.3, Math.min(state.edDuration, origEnd + dxSec)) * 20) / 20;
+              $('edPreviewVideo').currentTime = seg.end;
+            }
+            renderNleTimeline();
+          };
+          const onUp = () => {
+            handle.removeEventListener('pointermove', onMove);
+            handle.removeEventListener('pointerup', onUp);
+            handle.removeEventListener('pointercancel', onUp);
+          };
+          handle.addEventListener('pointermove', onMove);
+          handle.addEventListener('pointerup', onUp);
+          handle.addEventListener('pointercancel', onUp);
+        });
+      });
+    }
+
+    // A1 Music Track
+    if (!state.edAudioFile) {
+      mTrack.innerHTML = '<div class="nle-lane-hint">Дорожка музыки A1 пуста — добавь трек во вкладке «Звуки SFX»</div>';
+    } else {
+      const mLeft = Math.min(92, (state.edMusicDelay / total) * 100);
+      const mDur = Math.max(0.5, (state.edAudioDuration || total) - state.edAudioOffset);
+      const mWidth = Math.max(12, Math.min(100 - mLeft, (mDur / total) * 100));
+      mTrack.innerHTML = `
+        <div class="nle-aclip music" id="nleMusicClip" style="left:${mLeft.toFixed(2)}%;width:${mWidth.toFixed(2)}%" title="Перетащи влево/вправо для сдвига старта музыки">
+          <span>${esc(state.edAudioFile.name)}${state.edMusicDelay > 0.05 ? ` (+${state.edMusicDelay.toFixed(1)}с)` : ''}</span>
+          <button type="button" class="nle-aclip-rm" id="nleRmMusic">×</button>
+        </div>`;
+      $('nleRmMusic').addEventListener('click', (e) => { e.stopPropagation(); clearEditorAudio(); });
+      const mc = $('nleMusicClip');
+      mc.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('.nle-aclip-rm')) return;
+        e.stopPropagation();
+        const startX = e.clientX;
+        const origDelay = state.edMusicDelay;
+        const laneW = lanes.getBoundingClientRect().width || 600;
+        mc.setPointerCapture(e.pointerId);
+        const onMove = (ev) => {
+          const dt = ((ev.clientX - startX) / laneW) * total;
+          state.edMusicDelay = Math.round(Math.max(0, Math.min(Math.max(0, total - 0.4), origDelay + dt)) * 20) / 20;
+          mc.style.left = `${((state.edMusicDelay / total) * 100).toFixed(2)}%`;
+          mc.querySelector('span').textContent = `${state.edAudioFile.name}${state.edMusicDelay > 0.05 ? ` (+${state.edMusicDelay.toFixed(1)}с)` : ''}`;
+        };
+        const onUp = () => {
+          mc.removeEventListener('pointermove', onMove);
+          mc.removeEventListener('pointerup', onUp);
+          mc.removeEventListener('pointercancel', onUp);
+        };
+        mc.addEventListener('pointermove', onMove);
+        mc.addEventListener('pointerup', onUp);
+        mc.addEventListener('pointercancel', onUp);
+      });
+    }
+
+    // A2 SFX Track (Multiple Draggable SFX Clips with Automatic Sub-Lane Packing!)
+    const sfxHeader = document.querySelector('.nle-track-headers .nle-th:nth-child(4)');
+    if (!state.edSfxClips.length) {
+      sTrack.style.height = '40px';
+      if (sfxHeader) sfxHeader.style.height = '40px';
+      sTrack.innerHTML = '<div class="nle-lane-hint">Дорожка эффектов A2 — жми «+» в папке звуков (Свуши, Бас, Райзеры…)</div>';
+    } else {
+      // Greedy interval packing so overlapping SFX stack neatly into sub-rows
+      const rowEnds = [];
+      const clipRows = new Map();
+      const sortedClips = [...state.edSfxClips].sort((a, b) => a.time - b.time);
+      sortedClips.forEach((c) => {
+        const cEnd = c.time + Math.max(0.45, c.duration || 0.8);
+        let r = rowEnds.findIndex((endT) => endT <= c.time + 0.02);
+        if (r < 0) { r = rowEnds.length; rowEnds.push(cEnd); }
+        else { rowEnds[r] = cEnd; }
+        clipRows.set(c.uid, r);
+      });
+      const laneH = Math.max(40, rowEnds.length * 33 + 8);
+      sTrack.style.height = `${laneH}px`;
+      if (sfxHeader) sfxHeader.style.height = `${laneH}px`;
+
+      sTrack.innerHTML = state.edSfxClips.map((c) => {
+        const left = Math.max(0, Math.min(94, (c.time / total) * 100));
+        const w = Math.max(8, Math.min(100 - left, ((c.duration || 0.8) / total) * 100));
+        const topPx = 5 + (clipRows.get(c.uid) || 0) * 33;
+        const sel = c.uid === state.edSelectedSfxUid ? ' selected' : '';
+        return `
+          <div class="nle-aclip sfx${sel}" data-sfxuid="${esc(c.uid)}" style="left:${left.toFixed(2)}%;width:${w.toFixed(2)}%;top:${topPx}px" title="Перетащи на нужный кадр">
+            <span>${esc(c.title)} · ${c.time.toFixed(1)}с</span>
+            <button type="button" class="nle-aclip-rm" data-sfxrm="${esc(c.uid)}">×</button>
+          </div>`;
+      }).join('');
+
+      sTrack.querySelectorAll('.nle-aclip.sfx').forEach((el) => {
+        const uid = el.dataset.sfxuid;
+        el.querySelector('.nle-aclip-rm').addEventListener('click', (e) => {
+          e.stopPropagation();
+          state.edSfxClips = state.edSfxClips.filter((x) => x.uid !== uid);
+          if (state.edSelectedSfxUid === uid) state.edSelectedSfxUid = null;
+          renderNleTimeline();
+          renderSfxInspector();
+        });
+        el.addEventListener('pointerdown', (e) => {
+          if (e.target.closest('.nle-aclip-rm')) return;
+          e.stopPropagation();
+          state.edSelectedSfxUid = uid;
+          sTrack.querySelectorAll('.nle-aclip.sfx').forEach((c) => c.classList.toggle('selected', c.dataset.sfxuid === uid));
+          renderSfxInspector();
+
+          const clip = state.edSfxClips.find((x) => x.uid === uid);
+          if (!clip) return;
+          const startX = e.clientX;
+          const origTime = clip.time;
+          const laneW = lanes.getBoundingClientRect().width || 600;
+          el.setPointerCapture(e.pointerId);
+
+          const onMove = (ev) => {
+            const dt = ((ev.clientX - startX) / laneW) * total;
+            clip.time = Math.round(Math.max(0, Math.min(Math.max(0, total - 0.1), origTime + dt)) * 20) / 20;
+            el.style.left = `${((clip.time / total) * 100).toFixed(2)}%`;
+            el.querySelector('span').textContent = `${clip.title} · ${clip.time.toFixed(1)}с`;
+            renderSfxInspector();
+          };
+          const onUp = () => {
+            el.removeEventListener('pointermove', onMove);
+            el.removeEventListener('pointerup', onUp);
+            el.removeEventListener('pointercancel', onUp);
+            renderNleTimeline();
+          };
+          el.addEventListener('pointermove', onMove);
+          el.addEventListener('pointerup', onUp);
+          el.addEventListener('pointercancel', onUp);
+        });
+      });
+    }
+
+    updatePlayheadVisual();
+  }
+
+  function renderSfxInspector() {
+    const bar = $('nleSfxInspector');
+    const clip = state.edSfxClips.find((x) => x.uid === state.edSelectedSfxUid);
+    if (!clip) {
+      bar.classList.remove('show');
+      bar.innerHTML = '';
+      return;
+    }
+    bar.classList.add('show');
+    bar.innerHTML = `
+      <strong>SFX: ${esc(clip.title)}</strong>
+      <span class="hint-pill">Момент: ${clip.time.toFixed(2)}с</span>
+      <label style="display:inline-flex;align-items:center;gap:6px;margin-left:auto">
+        <span>Громкость ${Math.round(clip.volume * 100)}%</span>
+        <input type="range" id="sfxSelVol" min="0.1" max="1.8" step="0.05" value="${clip.volume}" style="width:90px">
+      </label>
+      <button type="button" class="btn-xs" id="sfxSelPlay">${ICO.play}</button>
+      <button type="button" class="btn-xs danger" id="sfxSelDel">Удалить</button>
+    `;
+    $('sfxSelVol').addEventListener('input', (e) => {
+      clip.volume = parseFloat(e.target.value) || 1;
+      bar.querySelector('label span').textContent = `Громкость ${Math.round(clip.volume * 100)}%`;
+    });
+    $('sfxSelPlay').addEventListener('click', () => {
+      const a = new Audio(clip.url);
+      a.volume = Math.min(1, clip.volume);
+      a.play().catch(() => {});
+    });
+    $('sfxSelDel').addEventListener('click', () => {
+      state.edSfxClips = state.edSfxClips.filter((x) => x.uid !== clip.uid);
+      state.edSelectedSfxUid = null;
+      renderNleTimeline();
+      renderSfxInspector();
+    });
+  }
+
+  function splitAtPlayhead() {
+    if (!state.edSegments.length) return;
+    const { segIdx, srcTime } = timelineToSource(state.edPlayheadTl);
+    const seg = state.edSegments[segIdx];
+    if (!seg) return;
+    if (srcTime - seg.start < 0.25 || seg.end - srcTime < 0.25) {
+      toast('Сдвинь курсор ближе к центру клипа для разреза');
+      return;
+    }
+    const splitPt = Math.round(srcTime * 20) / 20;
+    const left = { id: seg.id, start: seg.start, end: splitPt };
+    const right = { id: uidStr('seg'), start: splitPt, end: seg.end };
+    state.edSegments.splice(segIdx, 1, left, right);
+    state.edSelectedSegId = right.id;
+    renderNleTimeline();
+    haptic('light');
+    toast(`Разрез на ${state.edPlayheadTl.toFixed(1)}с`);
+  }
+
+  function deleteSelectedSegment() {
+    if (state.edSegments.length <= 1) {
+      toast('Нельзя удалить единственный сегмент (используй обрезку краёв)');
+      return;
+    }
+    const idx = state.edSegments.findIndex((s) => s.id === state.edSelectedSegId);
+    const targetIdx = idx >= 0 ? idx : state.edSegments.length - 1;
+    state.edSegments.splice(targetIdx, 1);
+    state.edSelectedSegId = state.edSegments[Math.max(0, targetIdx - 1)].id;
+    seekTimeline(Math.min(state.edPlayheadTl, getTotalTimelineDur()));
+    renderNleTimeline();
+    haptic('light');
+    toast('Сегмент удалён, клипы сомкнуты');
+  }
 
   function loadEditorVideoSource({ url, label, jobId = null, file = null }) {
     stopEditorPlayback();
@@ -1129,6 +1826,9 @@
     state.edVideoFile = file;
     state.edVideoUrl = url;
     state.edSourceLabel = label || 'Видео';
+    state.edSegments = [];
+    state.edThumbs = [];
+    state.edPlayheadTl = 0;
 
     $('edSourceTag').textContent = state.edSourceLabel.slice(0, 28);
     $('edEmptyOverlay').classList.add('hidden');
@@ -1143,121 +1843,87 @@
     if (!job || !job.video_url) return;
     const bestUp = (job.upscales || []).find((u) => u.status === 'done' && u.video_url);
     const url = bestUp ? bestUp.video_url : job.video_url;
-    loadEditorVideoSource({
-      url,
-      label: (job.prompt || 'Видео').slice(0, 26),
-      jobId: job.id,
-      file: null,
-    });
+    loadEditorVideoSource({ url, label: (job.prompt || 'Видео').slice(0, 26), jobId: job.id, file: null });
     $('edTitle').value = `Монтаж · ${(job.prompt || 'сцена').slice(0, 32)}`;
-    state.montageSub = 'clip';
     setMode('montage', true);
-    setMontageSub('clip');
-    toast('Видео загружено в монтажный монитор');
+    setEdTab('cut');
+    toast('Видео загружено на монтажный стол CapCut');
   }
 
   function sendVideoToV2V(job) {
     if (!job || !job.video_url) return;
-    if (state.sourceVideo && state.sourceVideo.file && state.sourceVideo.url) {
-      URL.revokeObjectURL(state.sourceVideo.url);
-    }
+    if (state.sourceVideo && state.sourceVideo.file && state.sourceVideo.url) URL.revokeObjectURL(state.sourceVideo.url);
     state.sourceVideo = { id: job.id, url: job.video_url, name: (job.prompt || 'Видео').slice(0, 34) };
     renderSourceVideo();
-
     const cfg = curEngineCfg();
-    const targetMode = (cfg.modes || []).some((m) => m.id === 'v2v_edit') ? 'v2v_edit' : 'r2v';
-    state.genMode = targetMode;
+    state.genMode = (cfg.modes || []).some((m) => m.id === 'v2v_edit') ? 'v2v_edit' : 'r2v';
     setMode('video', true);
     renderGenModes();
     applyGenModeUI();
     toast('Видео прикреплено как исходник для V2V / Edit');
   }
 
-  function applyEditorColorFilter() {
-    const vid = $('edPreviewVideo');
-    const vigEl = $('edVignetteOverlay');
-    const base = LUT_PREVIEW[state.edLut] || LUT_PREVIEW.none;
-
-    const b = Math.max(0.55, Math.min(1.5, 1 + base.b + state.edBright));
-    const c = Math.max(0.5, Math.min(1.85, base.c * state.edCont));
-    const s = base.s === 0 ? 0 : Math.max(0, Math.min(2.4, base.s * state.edSat));
-    const warmTotal = Math.max(-100, Math.min(100, base.warm + state.edWarm));
-    const sepia = Math.max(0, Math.min(0.6, base.sepia + (warmTotal > 0 ? warmTotal * 0.004 : 0)));
-    const hue = base.hue + (warmTotal < 0 ? Math.abs(warmTotal) * 0.28 : -warmTotal * 0.08);
-    const vigTotal = Math.max(0, Math.min(100, base.vig + state.edVig));
-
-    vid.style.filter = `brightness(${b.toFixed(2)}) contrast(${c.toFixed(2)}) saturate(${s.toFixed(2)}) sepia(${sepia.toFixed(2)}) hue-rotate(${hue.toFixed(1)}deg)`;
-    vigEl.style.opacity = (vigTotal / 100 * 0.92).toFixed(2);
-  }
-
-  function updateEditorTrimUI() {
-    const dur = Math.max(0.1, state.edDuration || 10);
-    const st = Math.max(0, Math.min(state.edTrimStart, dur - 0.2));
-    const en = Math.max(st + 0.2, Math.min(state.edTrimEnd || dur, dur));
-    state.edTrimStart = Math.round(st * 10) / 10;
-    state.edTrimEnd = Math.round(en * 10) / 10;
-
-    $('edTrimStart').value = state.edTrimStart;
-    $('edTrimEnd').value = state.edTrimEnd;
-    $('edInVal').textContent = `${state.edTrimStart.toFixed(1)}с`;
-    $('edOutVal').textContent = `${state.edTrimEnd.toFixed(1)}с`;
-
-    const clipDur = Math.max(0.1, (state.edTrimEnd - state.edTrimStart) / state.edSpeed);
-    $('edCutSummary').textContent = `Отрезок: ${clipDur.toFixed(1)}с`;
-
-    const leftPct = (state.edTrimStart / dur) * 100;
-    const rightPct = (state.edTrimEnd / dur) * 100;
-    const fill = $('edTrimFill');
-    fill.style.left = `${leftPct.toFixed(2)}%`;
-    fill.style.width = `${Math.max(1, rightPct - leftPct).toFixed(2)}%`;
-
-    updateEditorPlayhead();
-  }
-
-  function updateEditorPlayhead() {
-    const vid = $('edPreviewVideo');
-    const dur = Math.max(0.1, state.edDuration || vid.duration || 10);
-    const cur = vid.currentTime || 0;
-    const pct = Math.max(0, Math.min(100, (cur / dur) * 100));
-    $('edPlayhead').style.left = `${pct.toFixed(2)}%`;
-    $('edTimecode').textContent = `${fmtTC(cur)} / ${fmtTC(state.edDuration || 0)}`;
-  }
-
   function stopEditorPlayback() {
     state.edPlaying = false;
+    state.edLastTl = -1;
     const vid = $('edPreviewVideo');
     if (vid) vid.pause();
     if (state.edAudioEl) state.edAudioEl.pause();
+    state.edActiveSfxPlayers.forEach((a) => { try { a.pause(); } catch (_) {} });
+    state.edActiveSfxPlayers = [];
     const btn = $('edPlayBtn');
     if (btn) btn.textContent = 'Воспроизвести';
   }
 
   function toggleEditorPlayback() {
     const vid = $('edPreviewVideo');
-    if (!state.edVideoUrl) {
-      toast('Сначала загрузи видео в монтажный монитор');
+    if (!state.edVideoUrl || !state.edSegments.length) {
+      toast('Сначала загрузи видео на монтажный стол');
       return;
     }
     if (state.edPlaying) {
       stopEditorPlayback();
       return;
     }
-    if (vid.currentTime < state.edTrimStart || vid.currentTime >= state.edTrimEnd - 0.05) {
-      vid.currentTime = state.edTrimStart;
-    }
+    const total = getTotalTimelineDur();
+    if (state.edPlayheadTl >= total - 0.08) seekTimeline(0);
+    const { srcTime } = timelineToSource(state.edPlayheadTl);
+    vid.currentTime = srcTime;
     vid.playbackRate = state.edSpeed;
     vid.volume = Math.min(1, state.edVidVol);
     vid.muted = state.edVidVol <= 0.01;
     state.edPlaying = true;
+    state.edLastTl = state.edPlayheadTl - 0.02;
     $('edPlayBtn').textContent = 'Пауза';
     vid.play().catch(() => {});
 
-    if (state.edAudioEl && state.edAudVol > 0.01) {
-      const elapsed = Math.max(0, (vid.currentTime - state.edTrimStart) / state.edSpeed);
-      state.edAudioEl.currentTime = Math.min(Math.max(0, state.edAudioDuration - 0.1), state.edAudioOffset + elapsed);
+    if (state.edAudioEl && state.edAudVol > 0.01 && state.edPlayheadTl >= state.edMusicDelay) {
+      const mPos = state.edAudioOffset + (state.edPlayheadTl - state.edMusicDelay);
+      state.edAudioEl.currentTime = Math.min(Math.max(0, state.edAudioDuration - 0.1), Math.max(0, mPos));
       state.edAudioEl.volume = Math.min(1, state.edAudVol);
       state.edAudioEl.play().catch(() => {});
     }
+  }
+
+  function tickEditorAudioSync(prevTl, curTl) {
+    // Trigger A1 Music if crossing musicDelay
+    if (state.edAudioEl && state.edAudVol > 0.01 && state.edAudioEl.paused && curTl >= state.edMusicDelay && prevTl < state.edMusicDelay) {
+      state.edAudioEl.currentTime = state.edAudioOffset;
+      state.edAudioEl.volume = Math.min(1, state.edAudVol);
+      state.edAudioEl.play().catch(() => {});
+    }
+    // Fire A2 SFX clips whose timestamp falls in (prevTl, curTl]
+    state.edSfxClips.forEach((c) => {
+      if (c.time > prevTl && c.time <= curTl + 0.04) {
+        const a = new Audio(c.url);
+        a.volume = Math.min(1, c.volume);
+        a.play().catch(() => {});
+        state.edActiveSfxPlayers.push(a);
+        a.addEventListener('ended', () => {
+          state.edActiveSfxPlayers = state.edActiveSfxPlayers.filter((x) => x !== a);
+        });
+      }
+    });
   }
 
   async function setEditorAudioFile(file) {
@@ -1269,6 +1935,7 @@
     state.edAudioUrl = URL.createObjectURL(file);
     state.edAudioEl = new Audio(state.edAudioUrl);
     state.edAudioOffset = 0;
+    state.edMusicDelay = 0;
 
     $('edAudioName').textContent = file.name;
     $('edClearAudioBtn').style.display = '';
@@ -1279,7 +1946,8 @@
     const { duration, peaks } = await decodeWaveformPeaks(file, 84);
     state.edAudioDuration = duration || 60;
     $('edAudioOffset').max = Math.max(5, Math.floor(state.edAudioDuration));
-    drawWaveform($('edWaveCanvas'), peaks, 0, '#f43f5e');
+    drawWaveform($('edWaveCanvas'), peaks, 0, '#10b981');
+    renderNleTimeline();
   }
 
   function clearEditorAudio() {
@@ -1290,10 +1958,12 @@
     state.edAudioEl = null;
     state.edAudioDuration = 0;
     state.edAudioOffset = 0;
+    state.edMusicDelay = 0;
     $('edAudioInput').value = '';
-    $('edAudioName').textContent = 'Добавить музыку / SFX на дорожку A2';
+    $('edAudioName').textContent = 'Добавить музыку на дорожку A1';
     $('edClearAudioBtn').style.display = 'none';
     $('edWaveBox').style.display = 'none';
+    renderNleTimeline();
   }
 
   function resetEditorColor() {
@@ -1302,13 +1972,21 @@
     state.edCont = 1;
     state.edSat = 1;
     state.edWarm = 0;
+    state.edTint = 0;
+    state.edShadows = 0;
+    state.edHighlights = 0;
     state.edVig = 0;
+    state.edGrain = 0;
     qsa('#edLutGrid .lut-btn').forEach((b) => b.classList.toggle('active', b.dataset.lut === 'none'));
-    $('cBright').value = '0'; $('cBrightVal').textContent = '0';
-    $('cCont').value = '1';   $('cContVal').textContent = '1.0';
-    $('cSat').value = '1';    $('cSatVal').textContent = '1.0';
-    $('cWarm').value = '0';   $('cWarmVal').textContent = '0';
-    $('cVig').value = '0';    $('cVigVal').innerHTML = '0<small>%</small>';
+    $('cBright').value = '0';      $('cBrightVal').textContent = '0.00';
+    $('cCont').value = '1';        $('cContVal').textContent = '1.00';
+    $('cSat').value = '1';         $('cSatVal').textContent = '1.00';
+    $('cWarm').value = '0';        $('cWarmVal').textContent = '0';
+    $('cTint').value = '0';        $('cTintVal').textContent = '0';
+    $('cShadows').value = '0';     $('cShadowsVal').textContent = '0.0';
+    $('cHighlights').value = '0';  $('cHighlightsVal').textContent = '0.0';
+    $('cVig').value = '0';         $('cVigVal').textContent = '0%';
+    $('cGrain').value = '0';       $('cGrainVal').textContent = '0';
     applyEditorColorFilter();
   }
 
@@ -1322,14 +2000,18 @@
     const st = $('edExportStatus');
     btn.disabled = true;
     st.className = 'inline-gen show';
-    st.innerHTML = `<div class="inline-gen-head"><span class="spinner"></span><span>Рендерим монтаж, цвет и аудио в FFmpeg…</span></div>`;
+    st.innerHTML = `<div class="inline-gen-head"><span class="spinner"></span><span>Рендерим нарезку, цвет и дорожки SFX в FFmpeg…</span></div>`;
+
+    const segArr = state.edSegments.map((s) => [s.start, s.end]);
+    const sfxArr = state.edSfxClips.map((c) => ({ id: c.sfxId, time: c.time, volume: c.volume }));
 
     const fd = new FormData();
     if (state.edVideoFile) fd.append('video', state.edVideoFile);
     else if (state.edJobId) fd.append('job_id', state.edJobId);
     fd.append('title', $('edTitle').value.trim() || 'Мастер-монтаж');
-    fd.append('trim_start', String(state.edTrimStart));
-    fd.append('trim_end', String(state.edTrimEnd || state.edDuration || 0));
+    fd.append('trim_start', String(segArr[0] ? segArr[0][0] : 0));
+    fd.append('trim_end', String(segArr[0] ? segArr[0][1] : state.edDuration || 0));
+    fd.append('segments', JSON.stringify(segArr));
     fd.append('speed', String(state.edSpeed));
     fd.append('ratio', $('edRatio').value || 'keep');
     fd.append('lut', state.edLut);
@@ -1337,11 +2019,17 @@
     fd.append('contrast', String(state.edCont));
     fd.append('saturation', String(state.edSat));
     fd.append('warmth', String(state.edWarm));
+    fd.append('tint', String(state.edTint));
+    fd.append('shadows', String(state.edShadows));
+    fd.append('highlights', String(state.edHighlights));
     fd.append('vignette', String(state.edVig));
+    fd.append('grain', String(state.edGrain));
     fd.append('video_volume', String(state.edVidVol));
     fd.append('audio_offset', String(state.edAudioOffset));
+    fd.append('music_delay', String(state.edMusicDelay));
     fd.append('audio_volume', String(state.edAudVol));
     fd.append('audio_fade', $('edAudioFade').checked ? '1' : '0');
+    fd.append('sfx_tracks', JSON.stringify(sfxArr));
     if (state.edAudioFile) fd.append('audio', state.edAudioFile);
 
     try {
@@ -1393,10 +2081,7 @@
   }
 
   async function runStitch() {
-    if (state.stitchIds.length < 2) {
-      toast('Выбери минимум 2 готовых видео из галереи');
-      return;
-    }
+    if (state.stitchIds.length < 2) { toast('Выбери минимум 2 готовых видео из галереи'); return; }
     const btn = $('stitchRunBtn');
     btn.disabled = true;
     const fd = new FormData();
@@ -1423,7 +2108,7 @@
     }
   }
 
-  // ---------------- Vault, Inline Status & Active Queue ----------------
+  // ---------------- Vault, Cinema Stage, Gallery, Lightbox ----------------
 
   function allItems() {
     const items = [
@@ -1447,8 +2132,6 @@
 
   function renderInlineStatus() {
     const now = Math.floor(Date.now() / 1000);
-
-    // Video inline status
     const vBox = $('videoInlineStatus');
     const activeV = state.tasks.find((t) => t.status === 'queued' || t.status === 'running')
       || (state.lastVideoJobId && state.tasks.find((t) => t.id === state.lastVideoJobId));
@@ -1467,31 +2150,21 @@
             </div>
           </div>`;
         $('inlOpenVid').addEventListener('click', () => {
-          state.stageKey = `video:${activeV.id}`;
-          state.stageVersion = 'orig';
+          state.stageKey = `video:${activeV.id}`; state.stageVersion = 'orig';
           renderCinemaStage();
           if (window.innerWidth <= 960) openLightbox(`video:${activeV.id}`);
         });
         $('inlEditVid').addEventListener('click', () => openInEditor(activeV));
       } else if (activeV.status === 'failed') {
         vBox.className = 'inline-gen show failed';
-        vBox.innerHTML = `
-          <div class="inline-gen-head">${ICO.alert}<span>Ошибка рендера (${esc(engName)})</span></div>
-          <div class="inline-gen-sub"><span>${esc((activeV.error || 'Сбой генерации').slice(0, 140))}</span></div>`;
+        vBox.innerHTML = `<div class="inline-gen-head">${ICO.alert}<span>Ошибка (${esc(engName)})</span></div><div class="inline-gen-sub"><span>${esc((activeV.error || 'Сбой').slice(0, 140))}</span></div>`;
       } else {
         const pct = Math.min(94, 12 + Math.round((elapsed / Math.max(45, activeV.duration * 14)) * 80));
         vBox.className = 'inline-gen show';
-        vBox.innerHTML = `
-          <div class="inline-gen-head"><span class="spinner"></span><span>${esc(engName)} · ${activeV.status === 'queued' ? 'в очереди' : 'рендерится'}</span><span class="inline-gen-clock">${fmtClock(elapsed)}</span></div>
-          <div class="live-bar"><div style="width:${pct}%"></div></div>
-          <div class="inline-gen-sub"><span>${activeV.duration}с · ${esc(activeV.resolution)} · ${esc(MODE_LABELS[activeV.gen_mode] || '')}</span></div>`;
+        vBox.innerHTML = `<div class="inline-gen-head"><span class="spinner"></span><span>${esc(engName)} · ${activeV.status === 'queued' ? 'в очереди' : 'рендерится'}</span><span class="inline-gen-clock">${fmtClock(elapsed)}</span></div><div class="live-bar"><div style="width:${pct}%"></div></div>`;
       }
-    } else {
-      vBox.className = 'inline-gen';
-      vBox.innerHTML = '';
-    }
+    } else { vBox.className = 'inline-gen'; vBox.innerHTML = ''; }
 
-    // Nano Banana inline status
     const nBox = $('nanoInlineStatus');
     const activeI = state.images.find((im) => im.status === 'queued' || im.status === 'running')
       || (state.lastImageJobId && state.images.find((im) => im.id === state.lastImageJobId));
@@ -1499,12 +2172,7 @@
       const elapsed = Math.max(0, now - (activeI.created_at || now));
       if (activeI.status === 'done') {
         nBox.className = 'inline-gen show done';
-        nBox.innerHTML = `
-          <div class="inline-gen-head">${ICO.check}<span>Nano Banana — кадр готов</span></div>
-          <div class="inline-gen-sub">
-            <button type="button" class="btn-xs accent" id="inlImgToVid">Оживить в видео</button>
-            <button type="button" class="btn-xs" id="inlImgOpen">Открыть</button>
-          </div>`;
+        nBox.innerHTML = `<div class="inline-gen-head">${ICO.check}<span>Nano Banana — кадр готов</span></div><div class="inline-gen-sub"><button type="button" class="btn-xs accent" id="inlImgToVid">Оживить в видео</button><button type="button" class="btn-xs" id="inlImgOpen">Открыть</button></div>`;
         $('inlImgToVid').addEventListener('click', () => sendImageToVideo(activeI));
         $('inlImgOpen').addEventListener('click', () => openLightbox(`image:${activeI.id}`));
       } else if (activeI.status === 'failed') {
@@ -1513,176 +2181,34 @@
       } else {
         const pct = Math.min(92, 16 + Math.round((elapsed / 25) * 76));
         nBox.className = 'inline-gen show';
-        nBox.innerHTML = `
-          <div class="inline-gen-head"><span class="spinner"></span><span>Nano Banana · ${activeI.status === 'queued' ? 'в очереди' : 'рисует'}</span><span class="inline-gen-clock">${fmtClock(elapsed)}</span></div>
-          <div class="live-bar"><div style="width:${pct}%"></div></div>`;
+        nBox.innerHTML = `<div class="inline-gen-head"><span class="spinner"></span><span>Nano Banana · ${activeI.status === 'queued' ? 'в очереди' : 'рисует'}</span><span class="inline-gen-clock">${fmtClock(elapsed)}</span></div><div class="live-bar"><div style="width:${pct}%"></div></div>`;
       }
-    } else {
-      nBox.className = 'inline-gen';
-      nBox.innerHTML = '';
-    }
+    } else { nBox.className = 'inline-gen'; nBox.innerHTML = ''; }
   }
 
   function renderActiveQueue() {
     const now = Math.floor(Date.now() / 1000);
     const active = [];
     state.tasks.forEach((t) => {
-      if (t.status === 'queued' || t.status === 'running') {
-        active.push({ label: `${ENGINE_LABELS[t.engine] || 'Видео'} · ${t.duration}с ${t.resolution}`, prompt: t.prompt, created: t.created_at, est: Math.max(45, t.duration * 14) });
-      }
+      if (t.status === 'queued' || t.status === 'running') active.push({ label: `${ENGINE_LABELS[t.engine] || 'Видео'} · ${t.duration}с ${t.resolution}`, prompt: t.prompt, created: t.created_at, est: Math.max(45, t.duration * 14) });
       (t.upscales || []).forEach((u) => {
-        if (u.status === 'queued' || u.status === 'running') {
-          active.push({ label: `SeedVR2 Апскейл ${u.target.toUpperCase()}`, prompt: t.prompt, created: u.created_at, est: 90 });
-        }
+        if (u.status === 'queued' || u.status === 'running') active.push({ label: `SeedVR2 Апскейл ${u.target.toUpperCase()}`, prompt: t.prompt, created: u.created_at, est: 90 });
       });
     });
     state.images.forEach((im) => {
-      if (im.status === 'queued' || im.status === 'running') {
-        active.push({ label: `Nano Banana ${im.tier === 'pro' ? 'Pro' : 'Flash'}`, prompt: im.prompt, created: im.created_at, est: 24 });
-      }
+      if (im.status === 'queued' || im.status === 'running') active.push({ label: `Nano Banana ${im.tier === 'pro' ? 'Pro' : 'Flash'}`, prompt: im.prompt, created: im.created_at, est: 24 });
     });
 
     $('dockBadge').textContent = active.length ? String(active.length) : '';
-    const q = $('activeQueue');
-    q.innerHTML = active.map((a) => {
+    $('activeQueue').innerHTML = active.map((a) => {
       const el = Math.max(0, now - (a.created || now));
       const pct = Math.min(95, 12 + Math.round((el / a.est) * 82));
-      return `
-        <div class="job-live-card">
-          <div class="job-live-top">
-            <span class="spinner"></span>
-            <span>${esc(a.label)}</span>
-            <span class="job-live-clock">${fmtClock(el)}</span>
-          </div>
-          <div class="job-live-prompt">${esc(a.prompt || 'Без описания')}</div>
-          <div class="live-bar"><div style="width:${pct}%"></div></div>
-        </div>
-      `;
+      return `<div class="job-live-card"><div class="job-live-top"><span class="spinner"></span><span>${esc(a.label)}</span><span class="job-live-clock">${fmtClock(el)}</span></div><div class="job-live-prompt">${esc(a.prompt || 'Без описания')}</div><div class="live-bar"><div style="width:${pct}%"></div></div></div>`;
     }).join('');
   }
 
-  // ---------------- Cinema Stage (Desktop Theater + 4K Compare) ----------------
-
-  function renderCinemaStage() {
-    const stage = $('cinemaStage');
-    if (state.mode === 'montage' && state.montageSub === 'clip') {
-      stage.classList.remove('show');
-      return;
-    }
-
-    const doneItems = allItems().filter((x) => x.status === 'done');
-    if (!doneItems.length) {
-      stage.classList.remove('show');
-      return;
-    }
-
-    let item = findItem(state.stageKey);
-    if (!item || item.status !== 'done') {
-      item = doneItems[0];
-      state.stageKey = item._key;
-      state.stageVersion = 'orig';
-    }
-
-    stage.classList.add('show');
-    const screen = $('stageScreen');
-    const badges = $('stageBadges');
-    const vers = $('stageVersions');
-    const promptEl = $('stagePrompt');
-    const actions = $('stageActions');
-
-    promptEl.textContent = item.prompt || 'Без сценария';
-
-    if (item.kind === 'video') {
-      const doneUps = (item.upscales || []).filter((u) => u.status === 'done' && u.video_url);
-      const bestUp = doneUps[0] || null;
-      const engCls = item.engine || 'happywan';
-      const modeLbl = MODE_LABELS[item.gen_mode] || '';
-      badges.innerHTML = `
-        <span class="mbadge ${esc(engCls)}">${esc(ENGINE_LABELS[engCls] || engCls)}</span>
-        ${modeLbl ? `<span class="mbadge">${esc(modeLbl)}</span>` : ''}
-        <span class="mbadge">${item.duration}с · ${esc(item.resolution)}</span>
-        ${item.ratio && item.ratio !== 'adaptive' ? `<span class="mbadge">${esc(item.ratio)}</span>` : ''}
-        ${bestUp ? `<span class="mbadge up4k">${esc(bestUp.target.toUpperCase())}</span>` : ''}
-      `;
-
-      // Version switcher (Original | 4K | Compare)
-      let activeUrl = item.video_url;
-      let activeDl = item.download_url;
-      if (bestUp && state.stageVersion !== 'orig' && state.stageVersion !== 'compare') {
-        const picked = doneUps.find((u) => u.id === state.stageVersion);
-        if (picked) { activeUrl = picked.video_url; activeDl = picked.download_url; }
-        else state.stageVersion = 'orig';
-      }
-
-      if (doneUps.length) {
-        vers.innerHTML = `
-          <button type="button" class="btn-xs${state.stageVersion === 'orig' ? ' accent' : ''}" data-sver="orig">Оригинал</button>
-          ${doneUps.map((u) => `<button type="button" class="btn-xs${state.stageVersion === u.id ? ' gold' : ''}" data-sver="${esc(u.id)}">${esc(u.target.toUpperCase())}</button>`).join('')}
-          <button type="button" class="btn-xs${state.stageVersion === 'compare' ? ' gold' : ''}" data-sver="compare">Сравнить До/После</button>
-        `;
-        vers.querySelectorAll('[data-sver]').forEach((b) => {
-          b.addEventListener('click', () => { state.stageVersion = b.dataset.sver; renderCinemaStage(); });
-        });
-      } else {
-        vers.innerHTML = '';
-      }
-
-      if (state.stageVersion === 'compare' && bestUp) {
-        screen.innerHTML = buildCompareHTML(item.video_url, bestUp.video_url, bestUp.target.toUpperCase());
-        wireCompareSlider(screen);
-      } else {
-        screen.innerHTML = `<video src="${esc(activeUrl)}" controls playsinline preload="metadata"></video>`;
-      }
-
-      actions.innerHTML = `
-        <button type="button" class="btn-xs accent" id="stEditBtn">${ICO.sliders} Монтаж и цвет</button>
-        <button type="button" class="btn-xs" id="stV2vBtn">${ICO.repeat} В V2V / Редакт</button>
-        <button type="button" class="btn-xs" id="stFrameBtn">${ICO.frame} Последний кадр</button>
-        ${state.me && state.me.upscale_enabled ? `<button type="button" class="btn-xs gold" id="stUpBtn">${ICO.up} Апскейл 4K</button>` : ''}
-        <a class="btn-xs" href="${esc(activeDl)}" download>${ICO.download} Скачать</a>
-        <button type="button" class="btn-xs" id="stCopyBtn">${ICO.copy} Промпт</button>
-      `;
-      $('stEditBtn').addEventListener('click', () => openInEditor(item));
-      $('stV2vBtn').addEventListener('click', () => sendVideoToV2V(item));
-      $('stFrameBtn').addEventListener('click', () => extractLastFrame(item.id, $('stFrameBtn')));
-      const upBtn = $('stUpBtn');
-      if (upBtn) upBtn.addEventListener('click', () => triggerUpscale(item.id, '2160p', upBtn));
-      $('stCopyBtn').addEventListener('click', () => copyText(item.prompt || ''));
-    } else {
-      badges.innerHTML = `
-        <span class="mbadge banana">Nano Banana ${item.tier === 'pro' ? 'Pro' : 'Flash'}</span>
-        <span class="mbadge">${esc(item.resolution || '1K')}</span>
-        ${item.aspect_ratio && item.aspect_ratio !== 'auto' ? `<span class="mbadge">${esc(item.aspect_ratio)}</span>` : ''}
-      `;
-      vers.innerHTML = '';
-      screen.innerHTML = `<img src="${esc(item.image_url)}" alt="" style="cursor:zoom-in">`;
-      screen.querySelector('img').addEventListener('click', () => openLightbox(item._key));
-
-      actions.innerHTML = `
-        <button type="button" class="btn-xs accent" id="stImgVidBtn">${ICO.film} Оживить в видео</button>
-        <button type="button" class="btn-xs" id="stImgEditBtn">${ICO.sparkles} Редактировать</button>
-        <a class="btn-xs" href="${esc(item.download_url)}" download>${ICO.download} Скачать</a>
-        <button type="button" class="btn-xs" id="stCopyBtn">${ICO.copy} Промпт</button>
-      `;
-      $('stImgVidBtn').addEventListener('click', () => sendImageToVideo(item));
-      $('stImgEditBtn').addEventListener('click', () => sendImageToNano(item));
-      $('stCopyBtn').addEventListener('click', () => copyText(item.prompt || ''));
-    }
-  }
-
   function buildCompareHTML(origUrl, upUrl, label) {
-    return `
-      <div class="compare-wrap">
-        <video class="cmp-base" src="${esc(origUrl)}" muted loop autoplay playsinline></video>
-        <div class="compare-top">
-          <video class="cmp-top" src="${esc(upUrl)}" muted loop autoplay playsinline></video>
-        </div>
-        <div class="compare-handle"><div class="compare-knob">↔</div></div>
-        <span class="compare-tag left">${esc(label)}</span>
-        <span class="compare-tag right">Оригинал</span>
-        <input type="range" class="compare-range" min="0" max="100" value="50">
-      </div>
-    `;
+    return `<div class="compare-wrap"><video class="cmp-base" src="${esc(origUrl)}" muted loop autoplay playsinline></video><div class="compare-top"><video class="cmp-top" src="${esc(upUrl)}" muted loop autoplay playsinline></video></div><div class="compare-handle"><div class="compare-knob">↔</div></div><span class="compare-tag left">${esc(label)}</span><span class="compare-tag right">Оригинал</span><input type="range" class="compare-range" min="0" max="100" value="50"></div>`;
   }
 
   function wireCompareSlider(container) {
@@ -1697,58 +2223,105 @@
       top.style.clipPath = `inset(0 ${100 - val}% 0 0)`;
       handle.style.left = `${val}%`;
     });
-    if (v1 && v2) {
-      v1.addEventListener('timeupdate', () => {
-        if (Math.abs(v1.currentTime - v2.currentTime) > 0.25) v2.currentTime = v1.currentTime;
-      });
-    }
+    if (v1 && v2) v1.addEventListener('timeupdate', () => { if (Math.abs(v1.currentTime - v2.currentTime) > 0.25) v2.currentTime = v1.currentTime; });
   }
 
-  // ---------------- Gallery Grid ----------------
+  function renderCinemaStage() {
+    const stage = $('cinemaStage');
+    if (state.mode === 'montage' && state.edTab !== 'stitch') { stage.classList.remove('show'); return; }
+    const doneItems = allItems().filter((x) => x.status === 'done');
+    if (!doneItems.length) { stage.classList.remove('show'); return; }
+
+    let item = findItem(state.stageKey);
+    if (!item || item.status !== 'done') {
+      item = doneItems[0];
+      state.stageKey = item._key;
+      state.stageVersion = 'orig';
+    }
+
+    stage.classList.add('show');
+    const screen = $('stageScreen');
+    const badges = $('stageBadges');
+    const vers = $('stageVersions');
+    $('stagePrompt').textContent = item.prompt || 'Без сценария';
+    const actions = $('stageActions');
+
+    if (item.kind === 'video') {
+      const doneUps = (item.upscales || []).filter((u) => u.status === 'done' && u.video_url);
+      const bestUp = doneUps[0] || null;
+      const engCls = item.engine || 'happywan';
+      const modeLbl = MODE_LABELS[item.gen_mode] || '';
+      badges.innerHTML = `<span class="mbadge ${esc(engCls)}">${esc(ENGINE_LABELS[engCls] || engCls)}</span>${modeLbl ? `<span class="mbadge">${esc(modeLbl)}</span>` : ''}<span class="mbadge">${item.duration}с · ${esc(item.resolution)}</span>${bestUp ? `<span class="mbadge up4k">${esc(bestUp.target.toUpperCase())}</span>` : ''}`;
+
+      let activeUrl = item.video_url;
+      let activeDl = item.download_url;
+      if (bestUp && state.stageVersion !== 'orig' && state.stageVersion !== 'compare') {
+        const picked = doneUps.find((u) => u.id === state.stageVersion);
+        if (picked) { activeUrl = picked.video_url; activeDl = picked.download_url; }
+        else state.stageVersion = 'orig';
+      }
+
+      vers.innerHTML = doneUps.length ? `<button type="button" class="btn-xs${state.stageVersion === 'orig' ? ' accent' : ''}" data-sver="orig">Оригинал</button>${doneUps.map((u) => `<button type="button" class="btn-xs${state.stageVersion === u.id ? ' gold' : ''}" data-sver="${esc(u.id)}">${esc(u.target.toUpperCase())}</button>`).join('')}<button type="button" class="btn-xs${state.stageVersion === 'compare' ? ' gold' : ''}" data-sver="compare">Сравнить До/После</button>` : '';
+      vers.querySelectorAll('[data-sver]').forEach((b) => b.addEventListener('click', () => { state.stageVersion = b.dataset.sver; renderCinemaStage(); }));
+
+      if (state.stageVersion === 'compare' && bestUp) {
+        screen.innerHTML = buildCompareHTML(item.video_url, bestUp.video_url, bestUp.target.toUpperCase());
+        wireCompareSlider(screen);
+      } else {
+        screen.innerHTML = `<video src="${esc(activeUrl)}" controls playsinline preload="metadata"></video>`;
+      }
+
+      actions.innerHTML = `
+        <button type="button" class="btn-xs accent" id="stEditBtn">${ICO.sliders} Монтаж и звук</button>
+        <button type="button" class="btn-xs" id="stV2vBtn">${ICO.repeat} В V2V / Редакт</button>
+        <button type="button" class="btn-xs" id="stFrameBtn">${ICO.frame} Последний кадр</button>
+        ${state.me && state.me.upscale_enabled ? `<button type="button" class="btn-xs gold" id="stUpBtn">${ICO.up} Апскейл 4K</button>` : ''}
+        <a class="btn-xs" href="${esc(activeDl)}" download>${ICO.download} Скачать</a>
+        <button type="button" class="btn-xs" id="stCopyBtn">${ICO.copy} Промпт</button>
+      `;
+      $('stEditBtn').addEventListener('click', () => openInEditor(item));
+      $('stV2vBtn').addEventListener('click', () => sendVideoToV2V(item));
+      $('stFrameBtn').addEventListener('click', () => extractLastFrame(item.id, $('stFrameBtn')));
+      if ($('stUpBtn')) $('stUpBtn').addEventListener('click', () => triggerUpscale(item.id, '2160p', $('stUpBtn')));
+      $('stCopyBtn').addEventListener('click', () => copyText(item.prompt || ''));
+    } else {
+      badges.innerHTML = `<span class="mbadge banana">Nano Banana ${item.tier === 'pro' ? 'Pro' : 'Flash'}</span><span class="mbadge">${esc(item.resolution || '1K')}</span>`;
+      vers.innerHTML = '';
+      screen.innerHTML = `<img src="${esc(item.image_url)}" alt="" style="cursor:zoom-in">`;
+      screen.querySelector('img').addEventListener('click', () => openLightbox(item._key));
+      actions.innerHTML = `<button type="button" class="btn-xs accent" id="stImgVidBtn">${ICO.film} Оживить в видео</button><button type="button" class="btn-xs" id="stImgEditBtn">${ICO.sparkles} Редактировать</button><a class="btn-xs" href="${esc(item.download_url)}" download>${ICO.download} Скачать</a><button type="button" class="btn-xs" id="stCopyBtn">${ICO.copy} Промпт</button>`;
+      $('stImgVidBtn').addEventListener('click', () => sendImageToVideo(item));
+      $('stImgEditBtn').addEventListener('click', () => sendImageToNano(item));
+      $('stCopyBtn').addEventListener('click', () => copyText(item.prompt || ''));
+    }
+  }
 
   function renderCounts() {
     const items = allItems();
     const videos = items.filter((x) => x.kind === 'video');
-    const images = items.filter((x) => x.kind === 'image');
-    const ups = videos.filter((x) => (x.upscales || []).some((u) => u.status === 'done'));
-    const favs = items.filter((x) => x.favorite);
-
     $('cntAll').textContent = items.length;
     $('cntVideo').textContent = videos.length;
-    $('cntImage').textContent = images.length;
-    $('cntUp').textContent = ups.length;
-    $('cntFav').textContent = favs.length;
+    $('cntImage').textContent = items.filter((x) => x.kind === 'image').length;
+    $('cntUp').textContent = videos.filter((x) => (x.upscales || []).some((u) => u.status === 'done')).length;
+    $('cntFav').textContent = items.filter((x) => x.favorite).length;
   }
 
   function renderGallery() {
     renderCounts();
     const grid = $('galleryGrid');
     const q = state.search.trim().toLowerCase();
-    const stitchMode = state.mode === 'montage' && state.montageSub === 'stitch';
+    const stitchMode = state.mode === 'montage' && state.edTab === 'stitch';
 
     let items = allItems();
-    if (stitchMode) {
-      items = items.filter((x) => x.kind === 'video' && x.status === 'done');
-    } else if (state.filter === 'video') {
-      items = items.filter((x) => x.kind === 'video');
-    } else if (state.filter === 'image') {
-      items = items.filter((x) => x.kind === 'image');
-    } else if (state.filter === 'upscaled') {
-      items = items.filter((x) => x.kind === 'video' && (x.upscales || []).some((u) => u.status === 'done'));
-    } else if (state.filter === 'fav') {
-      items = items.filter((x) => x.favorite);
-    }
-
-    if (q) {
-      items = items.filter((x) => (x.prompt || '').toLowerCase().includes(q) || (x.engine || '').toLowerCase().includes(q));
-    }
+    if (stitchMode) items = items.filter((x) => x.kind === 'video' && x.status === 'done');
+    else if (state.filter === 'video') items = items.filter((x) => x.kind === 'video');
+    else if (state.filter === 'image') items = items.filter((x) => x.kind === 'image');
+    else if (state.filter === 'upscaled') items = items.filter((x) => x.kind === 'video' && (x.upscales || []).some((u) => u.status === 'done'));
+    else if (state.filter === 'fav') items = items.filter((x) => x.favorite);
+    if (q) items = items.filter((x) => (x.prompt || '').toLowerCase().includes(q) || (x.engine || '').toLowerCase().includes(q));
 
     if (!items.length) {
-      grid.innerHTML = `
-        <div class="empty-vault">
-          <h3>${stitchMode ? 'Нет готовых видео для склейки' : 'Медиатека пуста'}</h3>
-          <p>${stitchMode ? 'Сначала сгенерируй 2 или больше видео — они появятся здесь.' : 'Создай видео, кадр Nano Banana или экспортируй монтаж — всё появится здесь.'}</p>
-        </div>`;
+      grid.innerHTML = `<div class="empty-vault"><h3>${stitchMode ? 'Нет готовых видео для склейки' : 'Медиатека пуста'}</h3><p>${stitchMode ? 'Сначала сгенерируй 2 или больше видео.' : 'Создай видео, кадр Nano Banana или экспортируй монтаж.'}</p></div>`;
       return;
     }
 
@@ -1763,22 +2336,11 @@
 
       let stageHTML = '';
       if (item.status === 'done') {
-        stageHTML = isVid
-          ? `<video src="${esc(item.video_url)}" muted playsinline preload="metadata"></video>`
-          : `<img src="${esc(item.image_url)}" loading="lazy" alt="">`;
+        stageHTML = isVid ? `<video src="${esc(item.video_url)}" muted playsinline preload="metadata"></video>` : `<img src="${esc(item.image_url)}" loading="lazy" alt="">`;
       } else if (item.status === 'failed') {
-        stageHTML = `
-          <div class="stage-placeholder error">
-            ${ICO.alert}
-            <strong style="font-size:12px">Ошибка генерации</strong>
-            <span style="font-size:11px;opacity:0.88">${esc((item.error || 'Сбой задачи').slice(0, 110))}</span>
-          </div>`;
+        stageHTML = `<div class="stage-placeholder error">${ICO.alert}<strong style="font-size:12px">Ошибка генерации</strong><span style="font-size:11px;opacity:0.88">${esc((item.error || 'Сбой задачи').slice(0, 110))}</span></div>`;
       } else {
-        stageHTML = `
-          <div class="stage-placeholder">
-            <span class="spinner" style="width:20px;height:20px"></span>
-            <strong style="font-size:12px">${item.status === 'queued' ? 'В очереди' : 'Рендерится…'}</strong>
-          </div>`;
+        stageHTML = `<div class="stage-placeholder"><span class="spinner" style="width:20px;height:20px"></span><strong style="font-size:12px">${item.status === 'queued' ? 'В очереди' : 'Рендерится…'}</strong></div>`;
       }
 
       const modeTag = isVid && item.gen_mode && MODE_LABELS[item.gen_mode] ? `<span class="mbadge">${esc(MODE_LABELS[item.gen_mode])}</span>` : '';
@@ -1790,111 +2352,56 @@
       if (stitchMode) {
         actionsHTML = `<button type="button" class="btn-xs ${pickIdx >= 0 ? 'accent' : ''}" data-act="stitch">${pickIdx >= 0 ? `Сцена #${pickIdx + 1} (убрать)` : 'Добавить в склейку'}</button>`;
       } else if (item.status === 'done' && isVid) {
-        actionsHTML = `
-          <button type="button" class="btn-xs accent" data-act="edit">${ICO.sliders} Монтаж</button>
-          <button type="button" class="btn-xs" data-act="v2v">${ICO.repeat} V2V</button>
-          <button type="button" class="btn-xs" data-act="frame">${ICO.frame} Кадр</button>
-          ${state.me && state.me.upscale_enabled ? `<button type="button" class="btn-xs gold" data-act="up1080">${ICO.up} 4K</button>` : ''}
-          <a class="btn-xs" href="${esc(bestUp ? bestUp.download_url : item.download_url)}" download title="Скачать">${ICO.download}</a>
-          <button type="button" class="btn-xs danger" data-act="del" title="Удалить">${ICO.trash}</button>
-        `;
+        actionsHTML = `<button type="button" class="btn-xs accent" data-act="edit">${ICO.sliders} Монтаж</button><button type="button" class="btn-xs" data-act="v2v">${ICO.repeat} V2V</button><button type="button" class="btn-xs" data-act="frame">${ICO.frame} Кадр</button>${state.me && state.me.upscale_enabled ? `<button type="button" class="btn-xs gold" data-act="up1080">${ICO.up} 4K</button>` : ''}<a class="btn-xs" href="${esc(bestUp ? bestUp.download_url : item.download_url)}" download title="Скачать">${ICO.download}</a><button type="button" class="btn-xs danger" data-act="del" title="Удалить">${ICO.trash}</button>`;
       } else if (item.status === 'done' && !isVid) {
-        actionsHTML = `
-          <button type="button" class="btn-xs accent" data-act="to-vid">${ICO.film} В видео</button>
-          <button type="button" class="btn-xs" data-act="to-nano">${ICO.sparkles} Редакт</button>
-          <a class="btn-xs" href="${esc(item.download_url)}" download title="Скачать">${ICO.download}</a>
-          <button type="button" class="btn-xs danger" data-act="del" title="Удалить">${ICO.trash}</button>
-        `;
+        actionsHTML = `<button type="button" class="btn-xs accent" data-act="to-vid">${ICO.film} В видео</button><button type="button" class="btn-xs" data-act="to-nano">${ICO.sparkles} Редакт</button><a class="btn-xs" href="${esc(item.download_url)}" download title="Скачать">${ICO.download}</a><button type="button" class="btn-xs danger" data-act="del" title="Удалить">${ICO.trash}</button>`;
       } else if (item.status === 'failed') {
-        actionsHTML = `
-          <button type="button" class="btn-xs accent" data-act="retry">${ICO.repeat} Исправить и повторить</button>
-          <button type="button" class="btn-xs danger" data-act="del" title="Удалить">${ICO.trash}</button>
-        `;
+        actionsHTML = `<button type="button" class="btn-xs accent" data-act="retry">${ICO.repeat} Исправить и повторить</button><button type="button" class="btn-xs danger" data-act="del" title="Удалить">${ICO.trash}</button>`;
       } else {
         actionsHTML = `<button type="button" class="btn-xs danger" data-act="del" title="Удалить">${ICO.trash} Отменить</button>`;
       }
 
-      const upsRows = isVid && (item.upscales || []).length ? `
-        <div class="upscale-strip">
-          ${item.upscales.slice(0, 2).map((u) => `
-            <div class="up-row">
-              <strong>${esc(u.target.toUpperCase())}</strong>
-              <span>${u.status === 'done' ? 'Готово' : (u.status === 'failed' ? 'Ошибка' : 'Апскейл…')}</span>
-              ${u.status === 'done' && u.download_url ? `<a class="btn-xs gold" href="${esc(u.download_url)}" download style="padding:2px 6px">${ICO.download}</a>` : ''}
-            </div>`).join('')}
-        </div>` : '';
+      const upsRows = isVid && (item.upscales || []).length ? `<div class="upscale-strip">${item.upscales.slice(0, 2).map((u) => `<div class="up-row"><strong>${esc(u.target.toUpperCase())}</strong><span>${u.status === 'done' ? 'Готово' : (u.status === 'failed' ? 'Ошибка' : 'Апскейл…')}</span>${u.status === 'done' && u.download_url ? `<a class="btn-xs gold" href="${esc(u.download_url)}" download style="padding:2px 6px">${ICO.download}</a>` : ''}</div>`).join('')}</div>` : '';
 
-      return `
-        <article class="media-card${isStage ? ' selected-stage' : ''}${pickIdx >= 0 ? ' stitch-picked' : ''}" data-key="${esc(item._key)}">
-          <div class="media-stage">
-            ${stageHTML}
-            <div class="stage-badges">
-              <div class="badge-group">
-                <span class="mbadge ${esc(engCls)}">${esc(engName)}</span>
-                ${isVid ? `<span class="mbadge">${item.duration}с · ${esc(item.resolution)}</span>` : `<span class="mbadge">${esc(item.resolution || '1K')}</span>`}
-                ${modeTag}
-                ${bestUp ? `<span class="mbadge up4k">${esc(bestUp.target.toUpperCase())}</span>` : ''}
-              </div>
-              <button type="button" class="fav-float${item.favorite ? ' active' : ''}" data-act="fav" title="В избранное">${ICO.star}</button>
-            </div>
-            ${pickIdx >= 0 ? `<div class="stitch-order-badge">#${pickIdx + 1}</div>` : ''}
-          </div>
-          <div class="card-body">
-            <div class="card-prompt">${esc(item.prompt || 'Без описания')}</div>
-            <div class="card-meta">${metaParts.map((m) => `<span>${esc(m)}</span>`).join(' · ')}</div>
-            ${upsRows}
-            <div class="card-actions">${actionsHTML}</div>
-          </div>
-        </article>
-      `;
+      return `<article class="media-card${isStage ? ' selected-stage' : ''}${pickIdx >= 0 ? ' stitch-picked' : ''}" data-key="${esc(item._key)}"><div class="media-stage">${stageHTML}<div class="stage-badges"><div class="badge-group"><span class="mbadge ${esc(engCls)}">${esc(engName)}</span>${isVid ? `<span class="mbadge">${item.duration}с · ${esc(item.resolution)}</span>` : `<span class="mbadge">${esc(item.resolution || '1K')}</span>`}${modeTag}${bestUp ? `<span class="mbadge up4k">${esc(bestUp.target.toUpperCase())}</span>` : ''}</div><button type="button" class="fav-float${item.favorite ? ' active' : ''}" data-act="fav" title="В избранное">${ICO.star}</button></div>${pickIdx >= 0 ? `<div class="stitch-order-badge">#${pickIdx + 1}</div>` : ''}</div><div class="card-body"><div class="card-prompt">${esc(item.prompt || 'Без описания')}</div><div class="card-meta">${metaParts.map((m) => `<span>${esc(m)}</span>`).join(' · ')}</div>${upsRows}<div class="card-actions">${actionsHTML}</div></div></article>`;
     }).join('');
 
-    // Wire events on rendered cards
     grid.querySelectorAll('.media-card').forEach((card) => {
       const key = card.dataset.key;
       const item = findItem(key);
       if (!item) return;
-
       const mediaEl = card.querySelector('.media-stage');
       const vidPreview = mediaEl.querySelector('video');
       if (vidPreview) {
         mediaEl.addEventListener('mouseenter', () => { vidPreview.play().catch(() => {}); });
         mediaEl.addEventListener('mouseleave', () => { vidPreview.pause(); vidPreview.currentTime = 0; });
       }
-
       mediaEl.addEventListener('click', (e) => {
         if (e.target.closest('.fav-float')) return;
-        if (stitchMode && item.kind === 'video') {
-          toggleStitchPick(item.id);
-          return;
-        }
+        if (stitchMode && item.kind === 'video') { toggleStitchPick(item.id); return; }
         if (item.status !== 'done') return;
         if (window.innerWidth > 960 && state.mode !== 'montage') {
-          state.stageKey = key;
-          state.stageVersion = 'orig';
+          state.stageKey = key; state.stageVersion = 'orig';
           renderCinemaStage();
           grid.querySelectorAll('.media-card').forEach((c) => c.classList.toggle('selected-stage', c.dataset.key === key));
         } else {
           openLightbox(key);
         }
       });
-
-      card.querySelectorAll('[data-act]').forEach((btn) => {
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const act = btn.dataset.act;
-          if (act === 'fav') toggleFavorite(item);
-          else if (act === 'edit') openInEditor(item);
-          else if (act === 'v2v') sendVideoToV2V(item);
-          else if (act === 'frame') extractLastFrame(item.id, btn);
-          else if (act === 'up1080') triggerUpscale(item.id, '2160p', btn);
-          else if (act === 'to-vid') sendImageToVideo(item);
-          else if (act === 'to-nano') sendImageToNano(item);
-          else if (act === 'retry') retryFailedItem(item);
-          else if (act === 'del') deleteItem(item);
-          else if (act === 'stitch') toggleStitchPick(item.id);
-        });
-      });
+      card.querySelectorAll('[data-act]').forEach((btn) => btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const act = btn.dataset.act;
+        if (act === 'fav') toggleFavorite(item);
+        else if (act === 'edit') openInEditor(item);
+        else if (act === 'v2v') sendVideoToV2V(item);
+        else if (act === 'frame') extractLastFrame(item.id, btn);
+        else if (act === 'up1080') triggerUpscale(item.id, '2160p', btn);
+        else if (act === 'to-vid') sendImageToVideo(item);
+        else if (act === 'to-nano') sendImageToNano(item);
+        else if (act === 'retry') retryFailedItem(item);
+        else if (act === 'del') deleteItem(item);
+        else if (act === 'stitch') toggleStitchPick(item.id);
+      }));
     });
   }
 
@@ -1907,13 +2414,9 @@
     renderGallery();
   }
 
-  // ---------------- Item Actions ----------------
-
   function sendImageToVideo(img) {
     if (!img || !img.image_url) return;
-    if (!state.videoPhotos.some((p) => p.id === img.id)) {
-      state.videoPhotos.push({ id: img.id, url: img.image_url, name: (img.prompt || 'Кадр').slice(0, 24) });
-    }
+    if (!state.videoPhotos.some((p) => p.id === img.id)) state.videoPhotos.push({ id: img.id, url: img.image_url, name: (img.prompt || 'Кадр').slice(0, 24) });
     if (state.genMode === 't2v' || state.genMode === 'extend') {
       const cfg = curEngineCfg();
       state.genMode = (cfg.modes || []).some((m) => m.id === 'i2v') ? 'i2v' : 'r2v';
@@ -1927,9 +2430,7 @@
 
   function sendImageToNano(img) {
     if (!img || !img.image_url) return;
-    if (!state.nanoPhotos.some((p) => p.id === img.id)) {
-      state.nanoPhotos.push({ id: img.id, url: img.image_url, name: (img.prompt || 'Кадр').slice(0, 24) });
-    }
+    if (!state.nanoPhotos.some((p) => p.id === img.id)) state.nanoPhotos.push({ id: img.id, url: img.image_url, name: (img.prompt || 'Кадр').slice(0, 24) });
     setMode('image', true);
     renderNanoThumbs();
     toast('Кадр добавлен как референс в Nano Banana');
@@ -1937,35 +2438,20 @@
 
   function retryFailedItem(item) {
     if (item.kind === 'video') {
-      const eng = state.engines[item.engine] ? item.engine : 'happywan';
-      selectEngine(eng);
+      selectEngine(state.engines[item.engine] ? item.engine : 'happywan');
       if (item.gen_mode && (curEngineCfg().modes || []).some((m) => m.id === item.gen_mode)) {
-        state.genMode = item.gen_mode;
-        renderGenModes();
-        applyGenModeUI();
+        state.genMode = item.gen_mode; renderGenModes(); applyGenModeUI();
       }
       $('videoPrompt').value = item.prompt || '';
       $('videoPromptCount').textContent = (item.prompt || '').length;
-      if (item.duration) {
-        $('duration').value = item.duration;
-        $('durVal').textContent = item.duration;
-      }
-      if (item.resolution) {
-        state.videoRes = item.resolution;
-        qsa('#resPills .seg-pill').forEach((p) => p.classList.toggle('active', p.dataset.res === state.videoRes));
-      }
-      if (item.ratio) {
-        state.videoRatio = item.ratio;
-        qsa('#videoRatioPills .ratio-btn').forEach((b) => b.classList.toggle('active', b.dataset.vratio === state.videoRatio));
-      }
-      if (Array.isArray(item.camera_cues)) {
-        state.cameraCues = item.camera_cues.slice(0, 4);
-        renderCameraCues();
-      }
+      if (item.duration) { $('duration').value = item.duration; $('durVal').textContent = item.duration; }
+      if (item.resolution) { state.videoRes = item.resolution; qsa('#resPills .seg-pill').forEach((p) => p.classList.toggle('active', p.dataset.res === state.videoRes)); }
+      if (item.ratio) { state.videoRatio = item.ratio; qsa('#videoRatioPills .ratio-btn').forEach((b) => b.classList.toggle('active', b.dataset.vratio === state.videoRatio)); }
+      if (Array.isArray(item.camera_cues)) { state.cameraCues = item.camera_cues.slice(0, 4); renderCameraCues(); }
       updateVideoPrice();
       setMode('video', true);
       $('videoPrompt').focus();
-      toast('Параметры восстановлены — исправь сценарий и запусти снова');
+      toast('Параметры восстановлены');
     } else {
       $('nanoPrompt').value = item.prompt || '';
       $('nanoPromptCount').textContent = (item.prompt || '').length;
@@ -1979,7 +2465,6 @@
     const url = item.kind === 'video' ? `/api/tasks/${item.id}/favorite` : `/api/images/${item.id}/favorite`;
     try {
       const res = await api(url, { method: 'PATCH' });
-      item.favorite = res.favorite;
       const arr = item.kind === 'video' ? state.tasks : state.images;
       const found = arr.find((x) => x.id === item.id);
       if (found) found.favorite = res.favorite;
@@ -2007,12 +2492,9 @@
       const res = await api(`/api/tasks/${jobId}/extract-frame`, { method: 'POST' });
       await refreshAll();
       sendImageToVideo({ id: res.id, image_url: res.image_url, prompt: res.prompt });
-      toast('Последний кадр извлечён и загружен в видеостудию');
-    } catch (err) {
-      toast(err.message);
-    } finally {
-      if (btn) btn.disabled = false;
-    }
+      toast('Последний кадр загружен в видеостудию');
+    } catch (err) { toast(err.message); }
+    finally { if (btn) btn.disabled = false; }
   }
 
   async function triggerUpscale(jobId, target, btn) {
@@ -2024,40 +2506,28 @@
       toast(`Апскейл ${target.toUpperCase()} запущен (SeedVR2)`);
       await refreshAll();
       startPolling();
-    } catch (err) {
-      toast(err.message);
-    } finally {
-      if (btn) btn.disabled = false;
-    }
+    } catch (err) { toast(err.message); }
+    finally { if (btn) btn.disabled = false; }
   }
 
   function copyText(text) {
     if (!text) return;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(() => toast('Скопировано в буфер')).catch(() => fallbackCopy(text));
-    } else {
-      fallbackCopy(text);
-    }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => toast('Скопировано в буфер')).catch(() => fallbackCopy(text));
+    else fallbackCopy(text);
   }
 
   function fallbackCopy(text) {
     const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
     try { document.execCommand('copy'); toast('Скопировано в буфер'); } catch (_) {}
     document.body.removeChild(ta);
   }
 
-  // ---------------- Lightbox ----------------
-
   function openLightbox(key) {
     const item = findItem(key);
     if (!item || item.status !== 'done') return;
-    state.lbKey = key;
-    state.lbVersion = 'orig';
+    state.lbKey = key; state.lbVersion = 'orig';
     renderLightbox();
     $('lightbox').classList.add('open');
   }
@@ -2072,8 +2542,7 @@
     const done = allItems().filter((x) => x.status === 'done');
     const idx = done.findIndex((x) => x._key === state.lbKey);
     if (idx < 0 || done.length < 2) return;
-    const next = done[(idx + dir + done.length) % done.length];
-    state.lbKey = next._key;
+    state.lbKey = done[(idx + dir + done.length) % done.length]._key;
     state.lbVersion = 'orig';
     renderLightbox();
   }
@@ -2083,50 +2552,25 @@
     if (!item) return;
     const stage = $('lbStage');
     const badges = $('lbBadges');
-    const meta = $('lbMeta');
     const vers = $('lbVersions');
-    const promptEl = $('lbPrompt');
     const actions = $('lbActions');
-
-    promptEl.textContent = item.prompt || 'Без описания';
-    meta.textContent = `${fmtDate(item.created_at)}${item.price_usd > 0 ? ` · $${Number(item.price_usd).toFixed(2)}` : ''}`;
+    $('lbPrompt').textContent = item.prompt || 'Без описания';
+    $('lbMeta').textContent = `${fmtDate(item.created_at)}${item.price_usd > 0 ? ` · $${Number(item.price_usd).toFixed(2)}` : ''}`;
 
     if (item.kind === 'video') {
       const doneUps = (item.upscales || []).filter((u) => u.status === 'done' && u.video_url);
       const bestUp = doneUps[0] || null;
-      badges.innerHTML = `
-        <span class="mbadge ${esc(item.engine || 'happywan')}">${esc(ENGINE_LABELS[item.engine] || 'Видео')}</span>
-        <span class="mbadge">${item.duration}с · ${esc(item.resolution)}</span>
-      `;
-      let url = item.video_url;
-      let dl = item.download_url;
+      badges.innerHTML = `<span class="mbadge ${esc(item.engine || 'happywan')}">${esc(ENGINE_LABELS[item.engine] || 'Видео')}</span><span class="mbadge">${item.duration}с · ${esc(item.resolution)}</span>`;
+      let url = item.video_url; let dl = item.download_url;
       if (state.lbVersion !== 'orig' && state.lbVersion !== 'compare') {
         const u = doneUps.find((x) => x.id === state.lbVersion);
         if (u) { url = u.video_url; dl = u.download_url; }
       }
-
-      vers.innerHTML = doneUps.length ? `
-        <button type="button" class="btn-xs${state.lbVersion === 'orig' ? ' accent' : ''}" data-lv="orig">Оригинал</button>
-        ${doneUps.map((u) => `<button type="button" class="btn-xs${state.lbVersion === u.id ? ' gold' : ''}" data-lv="${esc(u.id)}">${esc(u.target.toUpperCase())}</button>`).join('')}
-        <button type="button" class="btn-xs${state.lbVersion === 'compare' ? ' gold' : ''}" data-lv="compare">До / После</button>
-      ` : '';
+      vers.innerHTML = doneUps.length ? `<button type="button" class="btn-xs${state.lbVersion === 'orig' ? ' accent' : ''}" data-lv="orig">Оригинал</button>${doneUps.map((u) => `<button type="button" class="btn-xs${state.lbVersion === u.id ? ' gold' : ''}" data-lv="${esc(u.id)}">${esc(u.target.toUpperCase())}</button>`).join('')}<button type="button" class="btn-xs${state.lbVersion === 'compare' ? ' gold' : ''}" data-lv="compare">До / После</button>` : '';
       vers.querySelectorAll('[data-lv]').forEach((b) => b.addEventListener('click', () => { state.lbVersion = b.dataset.lv; renderLightbox(); }));
-
-      if (state.lbVersion === 'compare' && bestUp) {
-        stage.innerHTML = buildCompareHTML(item.video_url, bestUp.video_url, bestUp.target.toUpperCase());
-        wireCompareSlider(stage);
-      } else {
-        stage.innerHTML = `<video src="${esc(url)}" controls autoplay playsinline></video>`;
-      }
-
-      actions.innerHTML = `
-        <button type="button" class="btn-primary tinted" id="lbEditBtn" style="margin-top:0">${ICO.sliders} Открыть в монтаже</button>
-        <a class="btn-xs" href="${esc(dl)}" download style="justify-content:center;padding:8px">${ICO.download} Скачать MP4</a>
-        <div style="display:flex;gap:6px">
-          <button type="button" class="btn-xs" id="lbV2vBtn" style="flex:1;justify-content:center">${ICO.repeat} В V2V</button>
-          <button type="button" class="btn-xs" id="lbCopyBtn" style="flex:1;justify-content:center">${ICO.copy} Промпт</button>
-        </div>
-      `;
+      if (state.lbVersion === 'compare' && bestUp) { stage.innerHTML = buildCompareHTML(item.video_url, bestUp.video_url, bestUp.target.toUpperCase()); wireCompareSlider(stage); }
+      else stage.innerHTML = `<video src="${esc(url)}" controls autoplay playsinline></video>`;
+      actions.innerHTML = `<button type="button" class="btn-primary tinted" id="lbEditBtn" style="margin-top:0">${ICO.sliders} Открыть в монтаже</button><a class="btn-xs" href="${esc(dl)}" download style="justify-content:center;padding:8px">${ICO.download} Скачать MP4</a><div style="display:flex;gap:6px"><button type="button" class="btn-xs" id="lbV2vBtn" style="flex:1;justify-content:center">${ICO.repeat} В V2V</button><button type="button" class="btn-xs" id="lbCopyBtn" style="flex:1;justify-content:center">${ICO.copy} Промпт</button></div>`;
       $('lbEditBtn').addEventListener('click', () => { closeLightbox(); openInEditor(item); });
       $('lbV2vBtn').addEventListener('click', () => { closeLightbox(); sendVideoToV2V(item); });
       $('lbCopyBtn').addEventListener('click', () => copyText(item.prompt || ''));
@@ -2134,11 +2578,7 @@
       badges.innerHTML = `<span class="mbadge banana">Nano Banana ${item.tier === 'pro' ? 'Pro' : 'Flash'}</span><span class="mbadge">${esc(item.resolution || '1K')}</span>`;
       vers.innerHTML = '';
       stage.innerHTML = `<img src="${esc(item.image_url)}" alt="">`;
-      actions.innerHTML = `
-        <button type="button" class="btn-primary tinted" id="lbToVidBtn" style="margin-top:0">${ICO.film} Оживить в видео</button>
-        <a class="btn-xs" href="${esc(item.download_url)}" download style="justify-content:center;padding:8px">${ICO.download} Скачать файл</a>
-        <button type="button" class="btn-xs" id="lbCopyBtn" style="justify-content:center;padding:8px">${ICO.copy} Скопировать промпт</button>
-      `;
+      actions.innerHTML = `<button type="button" class="btn-primary tinted" id="lbToVidBtn" style="margin-top:0">${ICO.film} Оживить в видео</button><a class="btn-xs" href="${esc(item.download_url)}" download style="justify-content:center;padding:8px">${ICO.download} Скачать файл</a><button type="button" class="btn-xs" id="lbCopyBtn" style="justify-content:center;padding:8px">${ICO.copy} Скопировать промпт</button>`;
       $('lbToVidBtn').addEventListener('click', () => { closeLightbox(); sendImageToVideo(item); });
       $('lbCopyBtn').addEventListener('click', () => copyText(item.prompt || ''));
     }
@@ -2151,39 +2591,22 @@
     $('loginGate').classList.add('show');
     try {
       const info = await fetch('/api/public-info').then((r) => r.json());
-      if (info && info.bot_username) {
-        $('loginBotLink').innerHTML = `<a href="https://t.me/${esc(info.bot_username)}" target="_blank" rel="noopener" style="color:var(--accent-2)">@${esc(info.bot_username)}</a>`;
-      }
+      if (info && info.bot_username) $('loginBotLink').innerHTML = `<a href="https://t.me/${esc(info.bot_username)}" target="_blank" rel="noopener" style="color:var(--accent-2)">@${esc(info.bot_username)}</a>`;
     } catch (_) {}
   }
 
   async function submitLoginCode() {
     const code = $('loginCodeInput').value.replace(/\D/g, '');
     $('loginErr').textContent = '';
-    if (code.length !== 6) {
-      $('loginErr').textContent = 'Введи 6 цифр кода из команды /web';
-      return;
-    }
+    if (code.length !== 6) { $('loginErr').textContent = 'Введи 6 цифр кода из команды /web'; return; }
     $('loginSubmitBtn').disabled = true;
     try {
-      await fetch('/api/auth/code', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code }),
-      }).then(async (r) => {
-        if (!r.ok) {
-          const d = await r.json().catch(() => ({}));
-          throw new Error(d.detail || 'Неверный код');
-        }
-      });
+      const r = await fetch('/api/auth/code', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+      if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.detail || 'Неверный код'); }
       $('loginGate').classList.remove('show');
       await bootstrap();
-    } catch (err) {
-      $('loginErr').textContent = err.message;
-    } finally {
-      $('loginSubmitBtn').disabled = false;
-    }
+    } catch (err) { $('loginErr').textContent = err.message; }
+    finally { $('loginSubmitBtn').disabled = false; }
   }
 
   function applyMe(me) {
@@ -2199,12 +2622,9 @@
     $('epSeedance').classList.toggle('on', Boolean(me.seedance_enabled));
     $('epBanana').classList.toggle('on', Boolean(me.nano_banana_enabled));
     $('epDirector').classList.toggle('on', Boolean(me.director_enabled));
+    $('openGeminiKeyInline').textContent = me.director_enabled ? 'Gemini активен' : '+ Ключ Gemini';
 
-    if (me.engines) {
-      Object.keys(me.engines).forEach((k) => {
-        state.engines[k] = me.engines[k];
-      });
-    }
+    if (me.engines) Object.keys(me.engines).forEach((k) => { state.engines[k] = me.engines[k]; });
     qsa('#engineDeck .eng-card').forEach((card) => {
       const cfg = state.engines[card.dataset.eng];
       card.classList.toggle('ready', Boolean(cfg && cfg.enabled));
@@ -2232,20 +2652,11 @@
     clearInterval(state.pollTimer);
     clearInterval(state.clockTimer);
     state.pollTimer = setInterval(async () => {
-      if (!state.authed) return;
-      if (!hasPendingWork()) {
-        clearInterval(state.pollTimer);
-        state.pollTimer = null;
-        return;
-      }
+      if (!state.authed || !hasPendingWork()) { clearInterval(state.pollTimer); state.pollTimer = null; return; }
       await refreshAll();
     }, 5500);
     state.clockTimer = setInterval(() => {
-      if (!hasPendingWork()) {
-        clearInterval(state.clockTimer);
-        state.clockTimer = null;
-        return;
-      }
+      if (!hasPendingWork()) { clearInterval(state.clockTimer); state.clockTimer = null; return; }
       renderInlineStatus();
       renderActiveQueue();
     }, 1000);
@@ -2253,11 +2664,7 @@
 
   async function refreshAll() {
     try {
-      const [me, tasks, images] = await Promise.all([
-        api('/api/me'),
-        api('/api/tasks'),
-        api('/api/images'),
-      ]);
+      const [me, tasks, images] = await Promise.all([api('/api/me'), api('/api/tasks'), api('/api/images')]);
       state.tasks = Array.isArray(tasks) ? tasks : [];
       state.images = Array.isArray(images) ? images : [];
       applyMe(me);
@@ -2266,313 +2673,258 @@
     } catch (_) {}
   }
 
-  // ---------------- Event Wiring & Keyboard Shortcuts ----------------
+  // ---------------- Event Wiring & Pro Shortcuts ----------------
 
   function wireEvents() {
-    // Top mode switch + mobile dock
     qsa('.top-mode-btn').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.setMode, true)));
     $('dockVideo').addEventListener('click', () => setMode('video', true));
     $('dockImage').addEventListener('click', () => setMode('image', true));
     $('dockMontage').addEventListener('click', () => setMode('montage', true));
     $('dockGallery').addEventListener('click', () => setMobileView('gallery'));
 
-    // Refresh & Logout
     $('refreshBtn').addEventListener('click', () => { refreshAll(); toast('Галерея обновлена'); });
-    $('logoutBtn').addEventListener('click', async () => {
-      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
-      showLoginGate();
+    $('logoutBtn').addEventListener('click', async () => { await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }); showLoginGate(); });
+
+    // Settings Modal
+    $('settingsBtn').addEventListener('click', openSettingsModal);
+    $('epDirector').addEventListener('click', openSettingsModal);
+    $('openGeminiKeyInline').addEventListener('click', openSettingsModal);
+    $('settingsCloseBtn').addEventListener('click', closeSettingsModal);
+    $('settingsModal').addEventListener('click', (e) => { if (e.target === $('settingsModal')) closeSettingsModal(); });
+    $('testGeminiBtn').addEventListener('click', testGeminiKey);
+    $('saveSettingsBtn').addEventListener('click', saveApiSettings);
+    $('clearGeminiBtn').addEventListener('click', async () => {
+      try {
+        const res = await api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gemini_api_key: '__CLEAR__' }) });
+        applySettingsStatus(res);
+        await refreshAll();
+        toast('Сохранённый ключ Gemini сброшен');
+      } catch (err) { toast(err.message); }
     });
 
-    // Engine selector
-    qsa('#engineDeck .eng-card').forEach((card) => {
-      card.addEventListener('click', () => { selectEngine(card.dataset.eng); haptic('light'); });
-    });
+    // Engine deck
+    qsa('#engineDeck .eng-card').forEach((c) => c.addEventListener('click', () => { selectEngine(c.dataset.eng); haptic('light'); }));
 
-    // Media inputs & drops
+    // Media uploads
     $('videoPhotos').addEventListener('change', (e) => { addPhotoFiles('videoPhotos', e.target.files, 8); e.target.value = ''; });
     wireDropZone($('videoPhotoDrop'), (f) => addPhotoFiles('videoPhotos', f, 8));
     wireDropZone($('startFrameDrop'), (f) => addPhotoFiles('videoPhotos', f, 8));
-
-    $('endPhotoInput').addEventListener('change', (e) => {
-      const f = e.target.files && e.target.files[0];
-      if (!f) return;
-      if (state.endPhoto && state.endPhoto.file && state.endPhoto.url) URL.revokeObjectURL(state.endPhoto.url);
-      state.endPhoto = { file: f, url: URL.createObjectURL(f), name: f.name };
-      renderEndPhoto();
-      e.target.value = '';
-    });
-    wireDropZone($('endPhotoDrop'), (files) => {
-      const f = files[0];
-      if (!f) return;
-      state.endPhoto = { file: f, url: URL.createObjectURL(f), name: f.name };
-      renderEndPhoto();
-    });
-
-    $('srcVideoInput').addEventListener('change', (e) => {
-      const f = e.target.files && e.target.files[0];
-      if (!f) return;
-      if (state.sourceVideo && state.sourceVideo.file && state.sourceVideo.url) URL.revokeObjectURL(state.sourceVideo.url);
-      state.sourceVideo = { file: f, url: URL.createObjectURL(f), name: f.name };
-      renderSourceVideo();
-      e.target.value = '';
-    });
-    wireDropZone($('srcVideoDrop'), (files) => {
-      const f = files[0];
-      if (!f) return;
-      state.sourceVideo = { file: f, url: URL.createObjectURL(f), name: f.name };
-      renderSourceVideo();
-    });
-
+    $('endPhotoInput').addEventListener('change', (e) => { const f = e.target.files[0]; if (!f) return; state.endPhoto = { file: f, url: URL.createObjectURL(f), name: f.name }; renderEndPhoto(); e.target.value = ''; });
+    wireDropZone($('endPhotoDrop'), (files) => { const f = files[0]; if (!f) return; state.endPhoto = { file: f, url: URL.createObjectURL(f), name: f.name }; renderEndPhoto(); });
+    $('srcVideoInput').addEventListener('change', (e) => { const f = e.target.files[0]; if (!f) return; state.sourceVideo = { file: f, url: URL.createObjectURL(f), name: f.name }; renderSourceVideo(); e.target.value = ''; });
+    wireDropZone($('srcVideoDrop'), (files) => { const f = files[0]; if (!f) return; state.sourceVideo = { file: f, url: URL.createObjectURL(f), name: f.name }; renderSourceVideo(); });
     $('videoAudios').addEventListener('change', (e) => { addVideoAudioFiles(e.target.files); e.target.value = ''; });
     wireDropZone($('videoAudioDrop'), (f) => addVideoAudioFiles(f));
-
     $('nanoPhotos').addEventListener('change', (e) => { addPhotoFiles('nanoPhotos', e.target.files, 6); e.target.value = ''; });
     wireDropZone($('nanoPhotoDrop'), (f) => addPhotoFiles('nanoPhotos', f, 6));
 
-    // Ctrl+V clipboard image paste into active studio
+    // Ctrl+V paste
     window.addEventListener('paste', (e) => {
       const items = (e.clipboardData && e.clipboardData.items) || [];
       const imgs = [];
-      for (const it of items) {
-        if (it.type && it.type.startsWith('image/')) {
-          const f = it.getAsFile();
-          if (f) imgs.push(f);
-        }
-      }
+      for (const it of items) if (it.type && it.type.startsWith('image/')) { const f = it.getAsFile(); if (f) imgs.push(f); }
       if (!imgs.length) return;
-      if (state.mode === 'image') {
-        addPhotoFiles('nanoPhotos', imgs, 6);
-        toast('Изображение вставлено в Nano Banana');
-      } else if (state.mode === 'video') {
-        if (state.genMode === 't2v') {
-          state.genMode = (curEngineCfg().modes || []).some((m) => m.id === 'i2v') ? 'i2v' : 'r2v';
-          renderGenModes();
-          applyGenModeUI();
-        }
-        addPhotoFiles('videoPhotos', imgs, 8);
-        toast('Референс вставлен из буфера обмена');
+      if (state.mode === 'image') { addPhotoFiles('nanoPhotos', imgs, 6); toast('Изображение вставлено в Nano Banana'); }
+      else if (state.mode === 'video') {
+        if (state.genMode === 't2v') { state.genMode = (curEngineCfg().modes || []).some((m) => m.id === 'i2v') ? 'i2v' : 'r2v'; renderGenModes(); applyGenModeUI(); }
+        addPhotoFiles('videoPhotos', imgs, 8); toast('Референс вставлен из буфера обмена');
       }
     });
 
-    // Prompt counters & Prompt Vault
+    // Prompts & Director
     $('videoPrompt').addEventListener('input', (e) => { $('videoPromptCount').textContent = e.target.value.length; });
     $('nanoPrompt').addEventListener('input', (e) => { $('nanoPromptCount').textContent = e.target.value.length; });
-    $('togglePromptVaultBtn').addEventListener('click', () => { $('promptVaultDrawer').classList.toggle('show'); });
+    $('togglePromptVaultBtn').addEventListener('click', () => $('promptVaultDrawer').classList.toggle('show'));
     $('savePromptBtn').addEventListener('click', saveCurrentPrompt);
 
-    // AI Director style chips & actions
-    qsa('.style-chips[data-style-group="video"] .chip').forEach((c) => {
-      c.addEventListener('click', () => {
-        state.videoStyle = c.dataset.style;
-        qsa('.style-chips[data-style-group="video"] .chip').forEach((x) => x.classList.toggle('active', x === c));
-      });
-    });
-    qsa('.style-chips[data-style-group="image"] .chip').forEach((c) => {
-      c.addEventListener('click', () => {
-        state.nanoStyle = c.dataset.style;
-        qsa('.style-chips[data-style-group="image"] .chip').forEach((x) => x.classList.toggle('active', x === c));
-      });
-    });
+    qsa('.style-chips[data-style-group="video"] .chip').forEach((c) => c.addEventListener('click', () => { state.videoStyle = c.dataset.style; qsa('.style-chips[data-style-group="video"] .chip').forEach((x) => x.classList.toggle('active', x === c)); }));
+    qsa('.style-chips[data-style-group="image"] .chip').forEach((c) => c.addEventListener('click', () => { state.nanoStyle = c.dataset.style; qsa('.style-chips[data-style-group="image"] .chip').forEach((x) => x.classList.toggle('active', x === c)); }));
     $('aiEnhanceVideo').addEventListener('click', () => runDirector('video', 'video_prompt'));
     $('aiIdeasVideo').addEventListener('click', () => runDirector('video', 'ideas'));
-    $('undoVideoPrompt').addEventListener('click', () => {
-      $('videoPrompt').value = state.videoPrevPrompt;
-      $('videoPromptCount').textContent = state.videoPrevPrompt.length;
-      $('undoVideoPrompt').style.display = 'none';
-    });
+    $('undoVideoPrompt').addEventListener('click', () => { $('videoPrompt').value = state.videoPrevPrompt; $('videoPromptCount').textContent = state.videoPrevPrompt.length; $('undoVideoPrompt').style.display = 'none'; });
     $('aiEnhanceImage').addEventListener('click', () => runDirector('image', 'image_prompt'));
-    $('undoImagePrompt').addEventListener('click', () => {
-      $('nanoPrompt').value = state.nanoPrevPrompt;
-      $('nanoPromptCount').textContent = state.nanoPrevPrompt.length;
-      $('undoImagePrompt').style.display = 'none';
+    $('undoImagePrompt').addEventListener('click', () => { $('nanoPrompt').value = state.nanoPrevPrompt; $('nanoPromptCount').textContent = state.nanoPrevPrompt.length; $('undoImagePrompt').style.display = 'none'; });
+
+    // Camera Recipes, 3D Cards & Transitions
+    qsa('#camRecipes [data-recipe]').forEach((b) => b.addEventListener('click', () => applyCameraRecipe(b.dataset.recipe)));
+    qsa('#cameraGrid .cam-card').forEach((c) => c.addEventListener('click', () => addCameraCue(c.dataset.cam)));
+    $('clearCamCuesBtn').addEventListener('click', () => { state.cameraCues = []; renderCameraCues(); });
+    $('toggleCamPromptBtn').addEventListener('click', () => $('camAiPreview').classList.toggle('show'));
+    $('toggleCamGridBtn').addEventListener('click', (e) => {
+      const collapsed = $('cameraGrid').classList.toggle('collapsed');
+      e.currentTarget.textContent = collapsed ? 'Показать 3D' : 'Свернуть 3D';
     });
 
-    // Live 3D Camera Motion Deck
-    qsa('#cameraGrid .cam-card').forEach((card) => {
-      card.addEventListener('click', () => addCameraCue(card.dataset.cam));
-    });
-    $('clearCamCuesBtn').addEventListener('click', () => {
-      state.cameraCues = [];
-      renderCameraCues();
-    });
-
-    // Video render controls
-    $('duration').addEventListener('input', (e) => {
-      const v = parseInt(e.target.value, 10) || 5;
-      $('durVal').textContent = v;
-      clampCameraCues(v);
-      updateVideoPrice();
-    });
-    qsa('#resPills .seg-pill').forEach((p) => {
-      p.addEventListener('click', () => {
-        state.videoRes = p.dataset.res;
-        qsa('#resPills .seg-pill').forEach((x) => x.classList.toggle('active', x === p));
-        updateVideoPrice();
-      });
-    });
-    qsa('#videoRatioPills .ratio-btn').forEach((b) => {
-      b.addEventListener('click', () => {
-        state.videoRatio = b.dataset.vratio;
-        qsa('#videoRatioPills .ratio-btn').forEach((x) => x.classList.toggle('active', x === b));
-      });
-    });
+    // Video params & Nano Banana params
+    $('duration').addEventListener('input', (e) => { const v = parseInt(e.target.value, 10) || 5; $('durVal').textContent = v; clampCameraCues(v); updateVideoPrice(); });
+    qsa('#resPills .seg-pill').forEach((p) => p.addEventListener('click', () => { state.videoRes = p.dataset.res; qsa('#resPills .seg-pill').forEach((x) => x.classList.toggle('active', x === p)); updateVideoPrice(); }));
+    qsa('#videoRatioPills .ratio-btn').forEach((b) => b.addEventListener('click', () => { state.videoRatio = b.dataset.vratio; qsa('#videoRatioPills .ratio-btn').forEach((x) => x.classList.toggle('active', x === b)); }));
     $('startVideoBtn').addEventListener('click', submitVideo);
-
-    // Nano Banana controls
-    qsa('#nanoTierPills .seg-pill').forEach((p) => {
-      p.addEventListener('click', () => {
-        state.nanoTier = p.dataset.tier;
-        qsa('#nanoTierPills .seg-pill').forEach((x) => x.classList.toggle('active', x === p));
-        updateNanoPrice();
-      });
-    });
-    qsa('#nanoResPills .seg-pill').forEach((p) => {
-      p.addEventListener('click', () => {
-        state.nanoRes = p.dataset.nres;
-        qsa('#nanoResPills .seg-pill').forEach((x) => x.classList.toggle('active', x === p));
-        updateNanoPrice();
-      });
-    });
+    qsa('#nanoTierPills .seg-pill').forEach((p) => p.addEventListener('click', () => { state.nanoTier = p.dataset.tier; qsa('#nanoTierPills .seg-pill').forEach((x) => x.classList.toggle('active', x === p)); updateNanoPrice(); }));
+    qsa('#nanoResPills .seg-pill').forEach((p) => p.addEventListener('click', () => { state.nanoRes = p.dataset.nres; qsa('#nanoResPills .seg-pill').forEach((x) => x.classList.toggle('active', x === p)); updateNanoPrice(); }));
     $('startImageBtn').addEventListener('click', submitImage);
 
-    // Montage subtabs & Direct Video Editor controls
-    $('subTabClip').addEventListener('click', () => setMontageSub('clip'));
-    $('subTabStitch').addEventListener('click', () => setMontageSub('stitch'));
+    // CapCut NLE Tool Tabs & Timeline Events
+    qsa('#edToolTabs .ed-tab-btn').forEach((b) => b.addEventListener('click', () => setEdTab(b.dataset.edtab)));
 
-    $('edVideoInput').addEventListener('change', (e) => {
-      const f = e.target.files && e.target.files[0];
-      if (!f) return;
-      loadEditorVideoSource({ url: URL.createObjectURL(f), label: f.name, jobId: null, file: f });
-      e.target.value = '';
-    });
-    wireDropZone($('edVideoDrop'), (files) => {
-      const f = files[0];
-      if (!f) return;
-      loadEditorVideoSource({ url: URL.createObjectURL(f), label: f.name, jobId: null, file: f });
-    });
+    $('edVideoInput').addEventListener('change', (e) => { const f = e.target.files[0]; if (!f) return; loadEditorVideoSource({ url: URL.createObjectURL(f), label: f.name, jobId: null, file: f }); e.target.value = ''; });
+    wireDropZone($('edVideoDrop'), (files) => { const f = files[0]; if (f) loadEditorVideoSource({ url: URL.createObjectURL(f), label: f.name, jobId: null, file: f }); });
 
     const edVid = $('edPreviewVideo');
     edVid.addEventListener('loadedmetadata', () => {
       const d = Math.max(0.5, edVid.duration || 5);
-      state.edDuration = Math.round(d * 10) / 10;
-      state.edTrimStart = 0;
-      state.edTrimEnd = state.edDuration;
-      $('edTrimStart').max = state.edDuration;
-      $('edTrimEnd').max = state.edDuration;
-      updateEditorTrimUI();
+      state.edDuration = Math.round(d * 20) / 20;
+      const seg = { id: uidStr('seg'), start: 0, end: state.edDuration };
+      state.edSegments = [seg];
+      state.edSelectedSegId = seg.id;
+      state.edPlayheadTl = 0;
+      renderNleTimeline();
+      extractVideoFilmstrip(state.edVideoUrl, state.edDuration);
     });
+
     edVid.addEventListener('timeupdate', () => {
-      if (state.edPlaying && state.edTrimEnd > 0 && edVid.currentTime >= state.edTrimEnd - 0.04) {
-        edVid.currentTime = state.edTrimStart;
-        if (state.edAudioEl && state.edAudVol > 0.01) {
-          state.edAudioEl.currentTime = state.edAudioOffset;
+      if (!state.edSegments.length) return;
+      if (state.edPlaying) {
+        const curSrc = edVid.currentTime;
+        // Find which segment we're playing
+        let segIdx = state.edSegments.findIndex((s) => curSrc >= s.start - 0.08 && curSrc <= s.end + 0.08);
+        if (segIdx < 0) segIdx = 0;
+        const seg = state.edSegments[segIdx];
+        if (curSrc >= seg.end - 0.04) {
+          if (segIdx + 1 < state.edSegments.length) {
+            edVid.currentTime = state.edSegments[segIdx + 1].start;
+          } else {
+            // Loop cleanly to start
+            edVid.currentTime = state.edSegments[0].start;
+            state.edLastTl = -0.05;
+            if (state.edAudioEl && state.edAudVol > 0.01) {
+              if (state.edMusicDelay <= 0.05) {
+                state.edAudioEl.currentTime = state.edAudioOffset;
+                state.edAudioEl.play().catch(() => {});
+              } else {
+                state.edAudioEl.pause();
+              }
+            }
+          }
         }
+        const newTl = sourceToTimeline(edVid.currentTime);
+        if (newTl >= state.edLastTl) tickEditorAudioSync(state.edLastTl, newTl);
+        state.edLastTl = newTl;
+        state.edPlayheadTl = newTl;
+        updatePlayheadVisual();
       }
-      updateEditorPlayhead();
     });
     edVid.addEventListener('ended', () => { if (state.edPlaying) stopEditorPlayback(); });
 
+    // Ruler & Playhead scrubbing (click or drag anywhere on ruler / playhead cap)
+    const scrubFromClientX = (clientX) => {
+      const rect = $('nleLanes').getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / (rect.width || 1)));
+      seekTimeline(ratio * getTotalTimelineDur());
+    };
+    const wireScrub = (el) => {
+      el.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (state.edPlaying) stopEditorPlayback();
+        el.setPointerCapture(e.pointerId);
+        scrubFromClientX(e.clientX);
+        const onMove = (ev) => scrubFromClientX(ev.clientX);
+        const onUp = () => { el.removeEventListener('pointermove', onMove); el.removeEventListener('pointerup', onUp); el.removeEventListener('pointercancel', onUp); };
+        el.addEventListener('pointermove', onMove);
+        el.addEventListener('pointerup', onUp);
+        el.addEventListener('pointercancel', onUp);
+      });
+    };
+    wireScrub($('nleRuler'));
+    wireScrub($('nlePlayhead').querySelector('.nle-ph-head'));
+
     $('edPlayBtn').addEventListener('click', toggleEditorPlayback);
-    $('edMarkInBtn').addEventListener('click', () => {
+    $('edSplitBtn').addEventListener('click', splitAtPlayhead);
+    $('edDelSegBtn').addEventListener('click', deleteSelectedSegment);
+    $('edResetCutsBtn').addEventListener('click', () => {
       if (!state.edDuration) return;
-      state.edTrimStart = Math.min(edVid.currentTime, Math.max(0, state.edTrimEnd - 0.3));
-      updateEditorTrimUI();
+      const seg = { id: uidStr('seg'), start: 0, end: state.edDuration };
+      state.edSegments = [seg];
+      state.edSelectedSegId = seg.id;
+      seekTimeline(0);
+      renderNleTimeline();
+      toast('Нарезка сброшена к полному клипу');
+    });
+    $('edMarkInBtn').addEventListener('click', () => {
+      if (!state.edSegments.length) return;
+      const { segIdx, srcTime } = timelineToSource(state.edPlayheadTl);
+      const seg = state.edSegments[segIdx];
+      if (seg && seg.end - srcTime >= 0.3) { seg.start = Math.round(srcTime * 20) / 20; renderNleTimeline(); }
     });
     $('edMarkOutBtn').addEventListener('click', () => {
-      if (!state.edDuration) return;
-      state.edTrimEnd = Math.max(edVid.currentTime, state.edTrimStart + 0.3);
-      updateEditorTrimUI();
+      if (!state.edSegments.length) return;
+      const { segIdx, srcTime } = timelineToSource(state.edPlayheadTl);
+      const seg = state.edSegments[segIdx];
+      if (seg && srcTime - seg.start >= 0.3) { seg.end = Math.round(srcTime * 20) / 20; renderNleTimeline(); }
     });
+    $('edZoom').addEventListener('input', (e) => { state.edZoom = parseFloat(e.target.value) || 1; renderNleTimeline(); });
 
-    $('edTrimStart').addEventListener('input', (e) => {
-      state.edTrimStart = Math.min(parseFloat(e.target.value) || 0, Math.max(0, state.edTrimEnd - 0.3));
-      edVid.currentTime = state.edTrimStart;
-      updateEditorTrimUI();
-    });
-    $('edTrimEnd').addEventListener('input', (e) => {
-      state.edTrimEnd = Math.max(parseFloat(e.target.value) || 0, state.edTrimStart + 0.3);
-      edVid.currentTime = state.edTrimEnd;
-      updateEditorTrimUI();
-    });
+    qsa('#edSpeedPills .seg-pill').forEach((p) => p.addEventListener('click', () => {
+      state.edSpeed = parseFloat(p.dataset.spd) || 1;
+      qsa('#edSpeedPills .seg-pill').forEach((x) => x.classList.toggle('active', x === p));
+      edVid.playbackRate = state.edSpeed;
+      renderNleTimeline();
+    }));
 
-    $('edTrimTrack').addEventListener('click', (e) => {
-      if (!state.edDuration) return;
-      const rect = e.currentTarget.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-      edVid.currentTime = ratio * state.edDuration;
-      updateEditorPlayhead();
-    });
-
-    qsa('#edSpeedPills .seg-pill').forEach((p) => {
-      p.addEventListener('click', () => {
-        state.edSpeed = parseFloat(p.dataset.spd) || 1;
-        qsa('#edSpeedPills .seg-pill').forEach((x) => x.classList.toggle('active', x === p));
-        edVid.playbackRate = state.edSpeed;
-        updateEditorTrimUI();
-      });
-    });
-
-    $('edAudioInput').addEventListener('change', (e) => {
-      const f = e.target.files && e.target.files[0];
-      if (f) setEditorAudioFile(f);
-      e.target.value = '';
-    });
+    // SFX Upload & Music A1
+    $('sfxUploadInput').addEventListener('change', (e) => { if (e.target.files[0]) uploadCustomSfx(e.target.files[0]); e.target.value = ''; });
+    $('edAudioInput').addEventListener('change', (e) => { if (e.target.files[0]) setEditorAudioFile(e.target.files[0]); e.target.value = ''; });
     wireDropZone($('edAudioDrop'), (files) => { if (files[0]) setEditorAudioFile(files[0]); });
     $('edClearAudioBtn').addEventListener('click', clearEditorAudio);
-    $('edAudioOffset').addEventListener('input', (e) => {
-      state.edAudioOffset = parseFloat(e.target.value) || 0;
-      $('edAudioOffVal').innerHTML = `${state.edAudioOffset.toFixed(1)}<small>с</small>`;
-    });
-    $('edVidVol').addEventListener('input', (e) => {
-      state.edVidVol = parseFloat(e.target.value);
-      $('edVidVolVal').textContent = `${Math.round(state.edVidVol * 100)}%`;
-      edVid.volume = Math.min(1, state.edVidVol);
-      edVid.muted = state.edVidVol <= 0.01;
-    });
-    $('edAudVol').addEventListener('input', (e) => {
-      state.edAudVol = parseFloat(e.target.value);
-      $('edAudVolVal').textContent = `${Math.round(state.edAudVol * 100)}%`;
-      if (state.edAudioEl) state.edAudioEl.volume = Math.min(1, state.edAudVol);
+    $('edAudioOffset').addEventListener('input', (e) => { state.edAudioOffset = parseFloat(e.target.value) || 0; $('edAudioOffVal').innerHTML = `${state.edAudioOffset.toFixed(1)}<small>с</small>`; renderNleTimeline(); });
+    $('edVidVol').addEventListener('input', (e) => { state.edVidVol = parseFloat(e.target.value); $('edVidVolVal').textContent = `${Math.round(state.edVidVol * 100)}%`; edVid.volume = Math.min(1, state.edVidVol); edVid.muted = state.edVidVol <= 0.01; });
+    $('edAudVol').addEventListener('input', (e) => { state.edAudVol = parseFloat(e.target.value); $('edAudVolVal').textContent = `${Math.round(state.edAudVol * 100)}%`; if (state.edAudioEl) state.edAudioEl.volume = Math.min(1, state.edAudVol); });
+
+    // Pro Color Grading + Before/After toggle + Double-Click Reset
+    const abBtn = $('edCompareOrigBtn');
+    abBtn.addEventListener('click', () => {
+      state.edCompareOrig = !state.edCompareOrig;
+      abBtn.classList.toggle('active', state.edCompareOrig);
+      abBtn.textContent = state.edCompareOrig ? 'Показан оригинал' : 'До / После';
+      applyEditorColorFilter();
     });
 
-    // Color LUTs & Sliders
-    qsa('#edLutGrid .lut-btn').forEach((b) => {
-      b.addEventListener('click', () => {
-        state.edLut = b.dataset.lut;
-        qsa('#edLutGrid .lut-btn').forEach((x) => x.classList.toggle('active', x === b));
+    qsa('#edLutGrid .lut-btn').forEach((b) => b.addEventListener('click', () => {
+      state.edLut = b.dataset.lut;
+      qsa('#edLutGrid .lut-btn').forEach((x) => x.classList.toggle('active', x === b));
+      applyEditorColorFilter();
+    }));
+
+    const bindColorSlider = (id, prop, valId, fmt) => {
+      const el = $(id);
+      const update = () => {
+        state[prop] = parseFloat(el.value) || 0;
+        $(valId).textContent = fmt(state[prop]);
         applyEditorColorFilter();
-      });
-    });
-    $('cBright').addEventListener('input', (e) => { state.edBright = parseFloat(e.target.value) || 0; $('cBrightVal').textContent = state.edBright.toFixed(2); applyEditorColorFilter(); });
-    $('cCont').addEventListener('input', (e) => { state.edCont = parseFloat(e.target.value) || 1; $('cContVal').textContent = state.edCont.toFixed(2); applyEditorColorFilter(); });
-    $('cSat').addEventListener('input', (e) => { state.edSat = parseFloat(e.target.value) || 1; $('cSatVal').textContent = state.edSat.toFixed(2); applyEditorColorFilter(); });
-    $('cWarm').addEventListener('input', (e) => { state.edWarm = parseFloat(e.target.value) || 0; $('cWarmVal').textContent = String(Math.round(state.edWarm)); applyEditorColorFilter(); });
-    $('cVig').addEventListener('input', (e) => { state.edVig = parseFloat(e.target.value) || 0; $('cVigVal').innerHTML = `${Math.round(state.edVig)}<small>%</small>`; applyEditorColorFilter(); });
+      };
+      el.addEventListener('input', update);
+      el.addEventListener('dblclick', () => { el.value = el.dataset.default || '0'; update(); });
+    };
+    bindColorSlider('cBright', 'edBright', 'cBrightVal', (v) => v.toFixed(2));
+    bindColorSlider('cCont', 'edCont', 'cContVal', (v) => v.toFixed(2));
+    bindColorSlider('cSat', 'edSat', 'cSatVal', (v) => v.toFixed(2));
+    bindColorSlider('cWarm', 'edWarm', 'cWarmVal', (v) => String(Math.round(v)));
+    bindColorSlider('cTint', 'edTint', 'cTintVal', (v) => String(Math.round(v)));
+    bindColorSlider('cShadows', 'edShadows', 'cShadowsVal', (v) => v.toFixed(1));
+    bindColorSlider('cHighlights', 'edHighlights', 'cHighlightsVal', (v) => v.toFixed(1));
+    bindColorSlider('cVig', 'edVig', 'cVigVal', (v) => `${Math.round(v)}%`);
+    bindColorSlider('cGrain', 'edGrain', 'cGrainVal', (v) => String(Math.round(v)));
     $('edResetColorBtn').addEventListener('click', resetEditorColor);
     $('edExportBtn').addEventListener('click', exportEditedVideo);
 
     // Stitcher
     $('stitchClearBtn').addEventListener('click', () => { state.stitchIds = []; renderStitchChips(); renderGallery(); });
-    $('stitchMusicInput').addEventListener('change', (e) => {
-      const f = e.target.files && e.target.files[0];
-      if (!f) return;
-      state.stitchMusic = f;
-      $('stitchMusicLabel').textContent = f.name;
-    });
+    $('stitchMusicInput').addEventListener('change', (e) => { const f = e.target.files[0]; if (!f) return; state.stitchMusic = f; $('stitchMusicLabel').textContent = f.name; });
     $('stitchRunBtn').addEventListener('click', runStitch);
 
     // Gallery filters & search
-    qsa('#filterTabs .ftab').forEach((tab) => {
-      tab.addEventListener('click', () => {
-        state.filter = tab.dataset.filter;
-        qsa('#filterTabs .ftab').forEach((t) => t.classList.toggle('active', t === tab));
-        renderGallery();
-      });
-    });
-    $('searchInput').addEventListener('input', (e) => {
-      state.search = e.target.value;
-      renderGallery();
-    });
+    qsa('#filterTabs .ftab').forEach((tab) => tab.addEventListener('click', () => { state.filter = tab.dataset.filter; qsa('#filterTabs .ftab').forEach((t) => t.classList.toggle('active', t === tab)); renderGallery(); }));
+    $('searchInput').addEventListener('input', (e) => { state.search = e.target.value; renderGallery(); });
 
     // Lightbox & Login
     $('lbClose').addEventListener('click', closeLightbox);
@@ -2587,9 +2939,9 @@
       const tag = (document.activeElement && document.activeElement.tagName) || '';
       const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
-      if (e.key === 'Escape' && $('lightbox').classList.contains('open')) {
-        closeLightbox();
-        return;
+      if (e.key === 'Escape') {
+        if ($('settingsModal').classList.contains('open')) { closeSettingsModal(); return; }
+        if ($('lightbox').classList.contains('open')) { closeLightbox(); return; }
       }
       if ($('lightbox').classList.contains('open')) {
         if (e.key === 'ArrowLeft') navigateLightbox(-1);
@@ -2600,13 +2952,16 @@
         e.preventDefault();
         if (state.mode === 'video') submitVideo();
         else if (state.mode === 'image') submitImage();
-        else if (state.mode === 'montage' && state.montageSub === 'clip') exportEditedVideo();
+        else if (state.mode === 'montage' && state.edTab !== 'stitch') exportEditedVideo();
         return;
       }
-      if (!typing && state.mode === 'montage' && state.montageSub === 'clip') {
+      if (!typing && state.mode === 'montage' && state.edTab !== 'stitch') {
+        const k = e.key.toLowerCase();
         if (e.code === 'Space') { e.preventDefault(); toggleEditorPlayback(); }
-        else if (e.key.toLowerCase() === 'i') { $('edMarkInBtn').click(); }
-        else if (e.key.toLowerCase() === 'o') { $('edMarkOutBtn').click(); }
+        else if (k === 'b') { splitAtPlayhead(); }
+        else if (k === 'i') { $('edMarkInBtn').click(); }
+        else if (k === 'o') { $('edMarkOutBtn').click(); }
+        else if (e.key === 'Delete' || e.key === 'Backspace') { deleteSelectedSegment(); }
       }
     });
   }
@@ -2618,7 +2973,8 @@
     renderCameraCues();
     renderStitchChips();
     updateNanoPrice();
-    setMontageSub('clip');
+    updateLutThumbnails();
+    setEdTab('cut');
 
     const params = new URLSearchParams(window.location.search);
     if (params.get('auth_error')) {
@@ -2627,7 +2983,10 @@
     }
 
     await refreshAll();
-    if (state.authed) loadSavedPrompts();
+    if (state.authed) {
+      loadSavedPrompts();
+      loadSfxLibrary();
+    }
   }
 
   initSplitter();

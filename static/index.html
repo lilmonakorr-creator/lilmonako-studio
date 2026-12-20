@@ -8,9 +8,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="https://telegram.org/js/telegram-web-app.js?65"></script>
-  <link rel="stylesheet" href="/static/app.css?v=6">
+  <link rel="stylesheet" href="/static/app.css?v=7">
 </head>
-<body data-mode="video" data-engine="happywan" data-mobile-view="create">
+<body data-mode="video" data-engine="happywan" data-mobile-view="create" data-ed-tab="cut">
   <div class="ambient" aria-hidden="true">
     <div class="orb orb-1"></div>
     <div class="orb orb-2"></div>
@@ -51,9 +51,12 @@
           <span class="sdot" id="epKling"><i></i>Kling</span>
           <span class="sdot" id="epSeedance"><i></i>Seedance</span>
           <span class="sdot" id="epBanana"><i></i>Banana</span>
-          <span class="sdot" id="epDirector"><i></i>Gemini</span>
+          <button type="button" class="sdot sdot-btn" id="epDirector" title="Настроить GEMINI_API_KEY"><i></i>Gemini</button>
         </div>
         <div class="stat-chip" id="statChip" title="Количество генераций и расходы без учёта ошибок">0 · $0.00</div>
+        <button class="icon-btn" id="settingsBtn" title="Настройки и API-ключи (Gemini / fal.ai)">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+        </button>
         <button class="icon-btn" id="toggleInspectorBtn" title="Свернуть или растянуть рабочую область">
           <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
         </button>
@@ -73,7 +76,6 @@
 
         <!-- PANE 1: VIDEO STUDIO -->
         <div class="pane active" id="paneVideo">
-          <!-- Model Selector -->
           <div class="engine-deck" id="engineDeck">
             <button type="button" class="eng-card active" data-eng="happywan">
               <div class="eng-top"><span class="eng-name">HappyWan</span><span class="eng-dot"></span></div>
@@ -89,11 +91,9 @@
             </button>
           </div>
 
-          <!-- Dynamic Generation Mode Selector per Engine -->
           <div class="gen-mode-bar" id="genModeBar"></div>
           <div class="gmode-hint" id="genModeHint"></div>
 
-          <!-- Dynamic Media Card (adapts smoothly to chosen mode!) -->
           <section class="card" id="mediaCard">
             <div class="sec-head">
               <span class="label">
@@ -103,7 +103,6 @@
               <span class="hint-pill">Drop · Ctrl+V</span>
             </div>
 
-            <!-- Source Video Slot (for V2V Edit / Extend / Seedance R2V) -->
             <div id="srcVideoSlot" style="display:none;margin-bottom:9px">
               <label class="drop" id="srcVideoDrop" for="srcVideoInput">
                 <div class="drop-icon">
@@ -111,14 +110,13 @@
                 </div>
                 <div class="drop-text">
                   <strong>Исходное видео (MP4 / MOV)</strong>
-                  <small>Загрузи с ПК или выбери кнопку «В V2V» в галерее</small>
+                  <small>Загрузи с ПК или нажми «V2V» в галерее</small>
                 </div>
               </label>
               <input id="srcVideoInput" type="file" accept="video/*,.mp4,.mov,.webm">
               <div class="src-video-preview" id="srcVideoPreview"></div>
             </div>
 
-            <!-- Start + End Frame Dual Slot (for I2V A→B) -->
             <div id="dualFrameSlot" style="display:none">
               <div class="dual-frames">
                 <label class="drop" id="startFrameDrop" for="videoPhotos">
@@ -134,7 +132,6 @@
               <div class="end-frame-preview" id="endFramePreview"></div>
             </div>
 
-            <!-- Multi-Photo Reference Slot -->
             <div id="multiPhotoSlot">
               <label class="drop" id="videoPhotoDrop" for="videoPhotos">
                 <div class="drop-icon"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div>
@@ -147,7 +144,6 @@
             <input id="videoPhotos" type="file" accept="image/*" multiple>
             <div class="thumbs" id="videoThumbs"></div>
 
-            <!-- Audio Track Slot -->
             <div id="audioRefWrap" style="margin-top:9px">
               <label class="drop" id="videoAudioDrop" for="videoAudios">
                 <div class="drop-icon">
@@ -163,7 +159,6 @@
             </div>
           </section>
 
-          <!-- Prompt & Saved Templates Card -->
           <section class="card">
             <div class="sec-head">
               <label class="label" for="videoPrompt">
@@ -177,9 +172,8 @@
             </div>
 
             <textarea id="videoPrompt" maxlength="20000"
-              placeholder="Опиши сцену, свет, действие и атмосферу… (Ctrl+Enter для быстрого запуска)"></textarea>
+              placeholder="Опиши сцену, свет, действие и атмосферу… (Ctrl+Enter для запуска)"></textarea>
 
-            <!-- Saved Prompt Vault Drawer -->
             <div class="vault-drawer" id="promptVaultDrawer">
               <div style="display:flex;gap:6px">
                 <input type="text" id="savePromptTitle" placeholder="Название шаблона…" style="padding:6px 9px;font-size:12px">
@@ -188,9 +182,11 @@
               <div id="savedPromptsList" style="display:flex;flex-direction:column;gap:5px;max-height:150px;overflow-y:auto"></div>
             </div>
 
-            <!-- AI Director -->
             <div class="director-bar">
-              <span class="director-label">AI-режиссёр Gemini · стиль промпта</span>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+                <span class="director-label">AI-режиссёр Gemini · стиль промпта</span>
+                <button type="button" class="btn-xs" id="openGeminiKeyInline" style="padding:2px 7px;font-size:10px">Ключ Gemini</button>
+              </div>
               <div class="style-chips" data-style-group="video">
                 <button type="button" class="chip active" data-style="cinematic">Кино 35mm</button>
                 <button type="button" class="chip" data-style="music_video">Клип</button>
@@ -208,14 +204,23 @@
             </div>
           </section>
 
-          <!-- LIVE 3D ANIMATED CAMERA MOTION DECK + TIMED CUE TIMELINE -->
+          <!-- CAMERA CHOREOGRAPHY, 1-CLICK RECIPES & AI-READABLE TRANSITIONS -->
           <section class="card">
             <div class="sec-head">
               <span class="label">
                 <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M3 7V5a2 2 0 012-2h2M17 3h2a2 2 0 012 2v2M21 17v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2"/></svg>
-                Движение камеры (живые примеры)
+                Камера и переходы (AI-режиссура)
               </span>
-              <span class="hint-pill">Клик = добавить на таймлайн</span>
+              <button type="button" class="btn-xs" id="toggleCamGridBtn" style="padding:3px 7px;font-size:10px">Свернуть 3D</button>
+            </div>
+
+            <!-- 1-Click Pro Camera Recipes -->
+            <div class="cam-recipes" id="camRecipes">
+              <button type="button" class="chip" data-recipe="dolly_orbit">Наезд → Облёт</button>
+              <button type="button" class="chip" data-recipe="fpv_crash">Дрон → Crash Zoom</button>
+              <button type="button" class="chip" data-recipe="whip_clip">Клип Whip-Pan</button>
+              <button type="button" class="chip" data-recipe="match_bullet">Match Cut Дуга</button>
+              <button type="button" class="chip" data-recipe="crane_reveal">Кран Финал</button>
             </div>
 
             <div class="camera-grid" id="cameraGrid">
@@ -257,20 +262,22 @@
               </button>
             </div>
 
-            <!-- Timed Camera Cues Bar -->
             <div class="cam-timeline-box">
-              <div style="display:flex;justify-content:space-between;align-items:center">
-                <span class="director-label">Таймлайн камеры (укажи секунды момента)</span>
-                <button type="button" class="btn-xs" id="clearCamCuesBtn" style="padding:3px 7px;font-size:10px">Сбросить</button>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                <span class="director-label">Хореография камеры и переходы</span>
+                <div style="display:flex;gap:4px">
+                  <button type="button" class="btn-xs" id="toggleCamPromptBtn" style="padding:3px 7px;font-size:10px">Что увидит AI</button>
+                  <button type="button" class="btn-xs" id="clearCamCuesBtn" style="padding:3px 7px;font-size:10px">Сбросить</button>
+                </div>
               </div>
               <div class="cam-track-vis" id="camTrackVis"></div>
               <div class="cam-cue-list" id="camCueList">
-                <span style="font-size:11px;color:var(--text-3)">Нажми на любую карточку выше, чтобы задать движение камеры в нужный момент ролика</span>
+                <span style="font-size:11px;color:var(--text-3)">Выбери готовый сценарий камеры выше или кликай по карточкам — между шагами появятся переходы</span>
               </div>
+              <div class="cam-ai-preview" id="camAiPreview"></div>
             </div>
           </section>
 
-          <!-- Render Parameters & Launch -->
           <section class="card">
             <div class="slider-wrap" style="margin-top:0">
               <div class="slider-head">
@@ -429,20 +436,35 @@
           </section>
         </div>
 
-        <!-- PANE 3: DIRECT VIDEO MONTAGE, AUDIO TRACKS & COLOR GRADING -->
+        <!-- PANE 3: CAPCUT NLE MONTAGE, SFX FOLDERS & PRO COLOR GRADING -->
         <div class="pane" id="paneMontage">
-          <div class="montage-subtabs">
-            <button type="button" class="gmode-btn active" id="subTabClip" data-msub="clip">Редактор и цвет</button>
-            <button type="button" class="gmode-btn" id="subTabStitch" data-msub="stitch">Склейка сцен</button>
+          <!-- 4 Clean Inspector Tool Tabs (Zero Endless Scroll!) -->
+          <div class="ed-tool-tabs" id="edToolTabs">
+            <button type="button" class="ed-tab-btn active" data-edtab="cut">
+              <svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><line x1="20" y1="4" x2="8.1" y2="15.9"/><line x1="14.5" y1="14.5" x2="20" y2="20"/><line x1="8.1" y1="8.1" x2="12" y2="12"/></svg>
+              <span>Нарезка</span>
+            </button>
+            <button type="button" class="ed-tab-btn" data-edtab="audio">
+              <svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.3"/><circle cx="16.5" cy="16" r="2.3"/></svg>
+              <span>Звуки SFX</span>
+            </button>
+            <button type="button" class="ed-tab-btn" data-edtab="color">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></svg>
+              <span>Цветокор</span>
+            </button>
+            <button type="button" class="ed-tab-btn" data-edtab="stitch">
+              <svg viewBox="0 0 24 24"><rect x="3" y="5" width="7" height="14" rx="1.5"/><rect x="14" y="5" width="7" height="14" rx="1.5"/><path d="M10 12h4"/></svg>
+              <span>Склейка</span>
+            </button>
           </div>
 
-          <!-- Sub-pane A: Direct Single-Clip Montage + Color + Separate Audio -->
-          <div id="montageClipControls" style="display:flex;flex-direction:column;gap:12px">
+          <!-- TOOL TAB 1: CUT / SOURCE / SPEED -->
+          <div class="ed-subpane active" id="edPaneCut">
             <section class="card">
               <div class="sec-head">
                 <span class="label">
                   <svg viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="2.5"/><path d="M16 10l6-3v10l-6-3z"/></svg>
-                  Исходное видео для монтажа
+                  Исходное видео
                 </span>
                 <span class="hint-pill" id="edSourceTag">Не выбрано</span>
               </div>
@@ -457,7 +479,7 @@
 
               <div class="grid-2" style="margin-top:10px">
                 <div class="field">
-                  <label for="edTitle">Название экспорт-файла</label>
+                  <label for="edTitle">Название файла</label>
                   <input type="text" id="edTitle" value="Мастер-монтаж" style="padding:8px 10px;font-size:12.5px">
                 </div>
                 <div class="field">
@@ -482,89 +504,147 @@
                   <button type="button" class="seg-pill" data-spd="2">2.0x</button>
                 </div>
               </div>
+
+              <div class="nle-cut-info">
+                <div>
+                  <div style="font-size:11.5px;font-weight:650" id="edSegSummary">Сегментов на V1: 1</div>
+                  <div style="font-size:10.5px;color:var(--text-3)">Тяни края клипа на таймлайне или жми «Разрезать» (B)</div>
+                </div>
+                <button type="button" class="btn-xs" id="edResetCutsBtn">Сброс</button>
+              </div>
+            </section>
+          </div>
+
+          <!-- TOOL TAB 2: CATEGORIZED SFX FOLDER LIBRARY + MUSIC A1 -->
+          <div class="ed-subpane" id="edPaneAudio">
+            <section class="card">
+              <div class="sec-head">
+                <span class="label">
+                  <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+                  Папка звуков (SFX)
+                </span>
+                <label class="btn-xs accent" for="sfxUploadInput" style="cursor:pointer">+ Свой звук</label>
+                <input id="sfxUploadInput" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac">
+              </div>
+
+              <div class="sfx-folders" id="sfxFolderBar"></div>
+              <div class="sfx-list" id="sfxList">
+                <div style="font-size:11.5px;color:var(--text-3);padding:10px 4px">Загрузка библиотеки звуков…</div>
+              </div>
             </section>
 
-            <!-- Separate Audio Track & Mixer -->
             <section class="card">
               <div class="sec-head">
                 <span class="label">
                   <svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.3"/><circle cx="16.5" cy="16" r="2.3"/></svg>
-                  Отдельная звуковая дорожка
+                  Музыкальная дорожка A1
                 </span>
                 <button type="button" class="btn-xs danger" id="edClearAudioBtn" style="display:none">Убрать</button>
               </div>
               <label class="drop" id="edAudioDrop" for="edAudioInput">
                 <div class="drop-icon"><svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.3"/><circle cx="16.5" cy="16" r="2.3"/></svg></div>
                 <div class="drop-text">
-                  <strong id="edAudioName">Добавить музыку / SFX на дорожку A2</strong>
-                  <small>MP3, WAV, M4A, OGG, FLAC · обрезка старта и микшер</small>
+                  <strong id="edAudioName">Добавить музыку на дорожку A1</strong>
+                  <small>MP3, WAV, M4A, OGG, FLAC · двигай прямо на таймлайне</small>
                 </div>
               </label>
               <input id="edAudioInput" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.opus">
+
               <div id="edWaveBox" style="display:none;margin-top:8px">
                 <canvas class="wave-canvas" id="edWaveCanvas"></canvas>
-                <div class="slider-wrap" style="margin-top:8px">
-                  <div class="slider-head"><span>Старт музыки с секунды (обрезка трека)</span><span class="slider-value" id="edAudioOffVal">0.0<small>с</small></span></div>
+                <div class="slider-wrap" style="margin-top:6px">
+                  <div class="slider-head"><span>Обрезать начало трека с секунды</span><span class="slider-value" id="edAudioOffVal">0.0<small>с</small></span></div>
                   <input id="edAudioOffset" type="range" min="0" max="120" step="0.5" value="0">
                 </div>
               </div>
 
               <div class="grid-2" style="margin-top:10px">
                 <div class="field">
-                  <label>Громкость видео: <span id="edVidVolVal">100%</span></label>
+                  <label>Звук видео: <span id="edVidVolVal">100%</span></label>
                   <input id="edVidVol" type="range" min="0" max="1.5" step="0.05" value="1">
                 </div>
                 <div class="field">
-                  <label>Громкость музыки: <span id="edAudVolVal">100%</span></label>
+                  <label>Громкость A1: <span id="edAudVolVal">100%</span></label>
                   <input id="edAudVol" type="range" min="0" max="1.5" step="0.05" value="1">
                 </div>
               </div>
               <label class="toggle" for="edAudioFade" style="margin-top:8px">
-                <span>Плавный вход и затухание звука (Fade)</span>
+                <span>Плавный вход и затухание (Fade)</span>
                 <span class="switch"><input type="checkbox" id="edAudioFade" checked><span class="switch-track"></span></span>
               </label>
             </section>
+          </div>
 
-            <!-- Color Grading Deck -->
+          <!-- TOOL TAB 3: PRO COLOR GRADING WITH LIVE VIDEO FRAME LUT PREVIEWS -->
+          <div class="ed-subpane" id="edPaneColor">
             <section class="card">
               <div class="sec-head">
                 <span class="label">
                   <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></svg>
-                  Цветокоррекция (превью в реальном времени)
+                  Кино-LUT пресеты
                 </span>
-                <button type="button" class="btn-xs" id="edResetColorBtn">Сброс</button>
+                <button type="button" class="btn-xs" id="edResetColorBtn">Сбросить всё</button>
               </div>
 
               <div class="lut-grid" id="edLutGrid">
-                <button type="button" class="lut-btn active" data-lut="none"><span class="lut-swatch" style="background:linear-gradient(90deg,#3f3f46,#a1a1aa,#e4e4e7)"></span>Оригинал</button>
-                <button type="button" class="lut-btn" data-lut="kodak2383"><span class="lut-swatch" style="background:linear-gradient(90deg,#1c2536,#c98a4b,#f5d6a7)"></span>Kodak 2383</button>
-                <button type="button" class="lut-btn" data-lut="teal_orange"><span class="lut-swatch" style="background:linear-gradient(90deg,#0f4c5c,#2ec4b6,#f97316)"></span>Teal &amp; Orange</button>
-                <button type="button" class="lut-btn" data-lut="noir"><span class="lut-swatch" style="background:linear-gradient(90deg,#09090b,#52525b,#fafafa)"></span>Noir B&amp;W</button>
-                <button type="button" class="lut-btn" data-lut="cyber"><span class="lut-swatch" style="background:linear-gradient(90deg,#1e1b4b,#38bdf8,#c084fc)"></span>Cyber Neon</button>
-                <button type="button" class="lut-btn" data-lut="golden"><span class="lut-swatch" style="background:linear-gradient(90deg,#451a03,#d97706,#fef08a)"></span>Golden Hour</button>
+                <button type="button" class="lut-btn active" data-lut="none"><div class="lut-thumb"></div><span>Оригинал</span></button>
+                <button type="button" class="lut-btn" data-lut="kodak2383"><div class="lut-thumb"></div><span>Kodak 2383</span></button>
+                <button type="button" class="lut-btn" data-lut="teal_orange"><div class="lut-thumb"></div><span>Teal &amp; Orange</span></button>
+                <button type="button" class="lut-btn" data-lut="noir"><div class="lut-thumb"></div><span>Noir B&amp;W</span></button>
+                <button type="button" class="lut-btn" data-lut="cyber"><div class="lut-thumb"></div><span>Cyber Neon</span></button>
+                <button type="button" class="lut-btn" data-lut="golden"><div class="lut-thumb"></div><span>Golden Hour</span></button>
+                <button type="button" class="lut-btn" data-lut="a24_matte"><div class="lut-thumb"></div><span>A24 Matte</span></button>
+                <button type="button" class="lut-btn" data-lut="bleach"><div class="lut-thumb"></div><span>Bleach Film</span></button>
               </div>
 
-              <div class="grid-2" style="margin-top:10px">
-                <div class="field"><label>Яркость <span id="cBrightVal">0</span></label><input id="cBright" type="range" min="-0.35" max="0.35" step="0.01" value="0"></div>
-                <div class="field"><label>Контраст <span id="cContVal">1.0</span></label><input id="cCont" type="range" min="0.6" max="1.6" step="0.02" value="1"></div>
-                <div class="field"><label>Насыщенность <span id="cSatVal">1.0</span></label><input id="cSat" type="range" min="0" max="2" step="0.04" value="1"></div>
-                <div class="field"><label>Температура <span id="cWarmVal">0</span></label><input id="cWarm" type="range" min="-80" max="80" step="2" value="0"></div>
+              <div class="color-sliders">
+                <div class="cslider-row">
+                  <div class="cslider-head"><span>Экспозиция</span><b id="cBrightVal">0.00</b></div>
+                  <input id="cBright" type="range" min="-0.35" max="0.35" step="0.01" value="0" data-default="0">
+                </div>
+                <div class="cslider-row">
+                  <div class="cslider-head"><span>Контраст</span><b id="cContVal">1.00</b></div>
+                  <input id="cCont" type="range" min="0.6" max="1.6" step="0.02" value="1" data-default="1">
+                </div>
+                <div class="cslider-row">
+                  <div class="cslider-head"><span>Насыщенность</span><b id="cSatVal">1.00</b></div>
+                  <input id="cSat" type="range" min="0" max="2" step="0.04" value="1" data-default="1">
+                </div>
+                <div class="cslider-row">
+                  <div class="cslider-head"><span>Температура</span><b id="cWarmVal">0</b></div>
+                  <input id="cWarm" class="grad-warm" type="range" min="-80" max="80" step="2" value="0" data-default="0">
+                </div>
+                <div class="cslider-row">
+                  <div class="cslider-head"><span>Оттенок (Tint)</span><b id="cTintVal">0</b></div>
+                  <input id="cTint" class="grad-tint" type="range" min="-60" max="60" step="2" value="0" data-default="0">
+                </div>
+                <div class="grid-2" style="margin-top:2px">
+                  <div class="cslider-row">
+                    <div class="cslider-head"><span>Тени</span><b id="cShadowsVal">0.0</b></div>
+                    <input id="cShadows" type="range" min="-0.5" max="0.5" step="0.05" value="0" data-default="0">
+                  </div>
+                  <div class="cslider-row">
+                    <div class="cslider-head"><span>Света</span><b id="cHighlightsVal">0.0</b></div>
+                    <input id="cHighlights" type="range" min="-0.5" max="0.5" step="0.05" value="0" data-default="0">
+                  </div>
+                </div>
+                <div class="grid-2" style="margin-top:2px">
+                  <div class="cslider-row">
+                    <div class="cslider-head"><span>Виньетка</span><b id="cVigVal">0%</b></div>
+                    <input id="cVig" type="range" min="0" max="100" step="2" value="0" data-default="0">
+                  </div>
+                  <div class="cslider-row">
+                    <div class="cslider-head"><span>Зерно 35mm</span><b id="cGrainVal">0</b></div>
+                    <input id="cGrain" type="range" min="0" max="35" step="1" value="0" data-default="0">
+                  </div>
+                </div>
               </div>
-              <div class="slider-wrap" style="margin-top:6px">
-                <div class="slider-head"><span>Виньетка</span><span class="slider-value" id="cVigVal">0<small>%</small></span></div>
-                <input id="cVig" type="range" min="0" max="100" step="2" value="0">
-              </div>
-
-              <button class="btn-primary tinted" id="edExportBtn" style="margin-top:14px">
-                <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16"/></svg>
-                Сохранить монтаж в MP4 (бесплатно)
-              </button>
-              <div class="inline-gen" id="edExportStatus"></div>
+              <div style="font-size:10.5px;color:var(--text-3);margin-top:6px">Двойной клик по ползунку сбрасывает параметр · кнопка «До / После» на мониторе</div>
             </section>
           </div>
 
-          <!-- Sub-pane B: Multi-Clip Stitcher -->
-          <div id="montageStitchControls" style="display:none;flex-direction:column;gap:12px">
+          <!-- TOOL TAB 4: MULTI-CLIP STITCHER -->
+          <div class="ed-subpane" id="edPaneStitch">
             <section class="card">
               <div class="sec-head">
                 <span class="label">Склейка сцен из галереи</span>
@@ -589,51 +669,83 @@
               <button class="btn-primary tinted" id="stitchRunBtn" style="margin-top:12px">Склеить клип в MP4</button>
             </section>
           </div>
+
+          <!-- PERSISTENT EXPORT BAR (always accessible in Cut / SFX / Color tabs) -->
+          <section class="card" id="edExportCard" style="padding:12px 14px">
+            <button class="btn-primary tinted" id="edExportBtn" style="margin-top:0">
+              <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16"/></svg>
+              Сохранить монтаж в MP4 (бесплатно)
+            </button>
+            <div class="inline-gen" id="edExportStatus"></div>
+          </section>
         </div>
       </aside>
 
       <!-- DRAGGABLE SPLITTER -->
       <div class="splitter" id="splitter" title="Потяни, чтобы изменить ширину панелей"></div>
 
-      <!-- RIGHT STAGE: Editor Monitor / Cinema Hero / Live Queue / Gallery -->
+      <!-- RIGHT STAGE: CapCut NLE Monitor / Cinema Hero / Active Queue / Gallery -->
       <main class="vault-col" id="vaultCol">
-        <!-- Direct Montage Live Preview Monitor (shown in Montage Clip mode) -->
+        <!-- CAPCUT MULTI-TRACK NLE MONITOR & TIMELINE -->
         <section class="editor-monitor" id="editorMonitor">
           <div class="ed-screen-wrap">
             <video id="edPreviewVideo" playsinline preload="metadata"></video>
             <div class="ed-vignette" id="edVignetteOverlay"></div>
+            <div class="ed-grain" id="edGrainOverlay"></div>
+            <button type="button" class="ed-ab-btn" id="edCompareOrigBtn" title="Показать оригинал без цветокоррекции">До / После</button>
             <div class="ed-empty-overlay" id="edEmptyOverlay">
               <svg viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="2.5"/><path d="M16 10l6-3v10l-6-3z"/></svg>
-              <strong>Монтажный монитор</strong>
-              <span>Выбери «Монтаж» на любом видео в галерее или загрузи MP4 / MOV слева</span>
+              <strong>Монтажный стол CapCut Pro</strong>
+              <span>Нажми «Монтаж» на любом видео в галерее или загрузи MP4 / MOV слева</span>
             </div>
           </div>
-          <div class="ed-timeline">
-            <div class="ed-transport">
-              <button type="button" class="btn-xs accent" id="edPlayBtn">Воспроизвести</button>
-              <span class="ed-timecode" id="edTimecode">00:00.0 / 00:00.0</span>
-              <span class="hint-pill" id="edCutSummary">Отрезок: 0.0с</span>
-              <button type="button" class="btn-xs" id="edMarkInBtn" title="Горячая клавиша I">Точка I</button>
-              <button type="button" class="btn-xs" id="edMarkOutBtn" title="Горячая клавиша O">Точка O</button>
+
+          <!-- NLE Transport & Cut Bar -->
+          <div class="nle-toolbar">
+            <button type="button" class="btn-xs accent" id="edPlayBtn">Воспроизвести</button>
+            <span class="ed-timecode" id="edTimecode">00:00.0 / 00:00.0</span>
+            <span class="hint-pill" id="edCutSummary">Итог: 0.0с</span>
+
+            <div class="nle-tool-group">
+              <button type="button" class="btn-xs" id="edSplitBtn" title="Разрезать в позиции курсора (клавиша B)">
+                <svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><line x1="20" y1="4" x2="8.1" y2="15.9"/><line x1="14.5" y1="14.5" x2="20" y2="20"/><line x1="8.1" y1="8.1" x2="12" y2="12"/></svg>
+                Разрезать
+              </button>
+              <button type="button" class="btn-xs danger" id="edDelSegBtn" title="Удалить выбранный сегмент (Delete)">Удалить часть</button>
+              <button type="button" class="btn-xs" id="edMarkInBtn" title="Обрезать начало (I)">In</button>
+              <button type="button" class="btn-xs" id="edMarkOutBtn" title="Обрезать конец (O)">Out</button>
             </div>
-            <div class="trim-track" id="edTrimTrack">
-              <div class="trim-fill" id="edTrimFill"></div>
-              <div class="trim-playhead" id="edPlayhead"></div>
+
+            <div class="nle-zoom-wrap">
+              <span>Масштаб</span>
+              <input id="edZoom" type="range" min="1" max="4" step="0.25" value="1">
             </div>
-            <div class="dual-range-row">
-              <div class="field">
-                <label>Начало обрезки (In): <span id="edInVal">0.0с</span></label>
-                <input id="edTrimStart" type="range" min="0" max="10" step="0.1" value="0">
-              </div>
-              <div class="field">
-                <label>Конец обрезки (Out): <span id="edOutVal">10.0с</span></label>
-                <input id="edTrimEnd" type="range" min="0" max="10" step="0.1" value="10">
+          </div>
+
+          <!-- CapCut Multi-Track Timeline (Ruler + Playhead + V1 Filmstrip + A1 Music + A2 SFX) -->
+          <div class="nle-timeline-shell">
+            <div class="nle-track-headers">
+              <div class="nle-th-ruler">Время</div>
+              <div class="nle-th"><strong>V1</strong><span>Видео</span></div>
+              <div class="nle-th"><strong>A1</strong><span>Музыка</span></div>
+              <div class="nle-th"><strong>A2</strong><span>SFX</span></div>
+            </div>
+            <div class="nle-scroll" id="nleScroll">
+              <div class="nle-lanes" id="nleLanes">
+                <div class="nle-ruler" id="nleRuler"></div>
+                <div class="nle-lane v1" id="nleVideoTrack"></div>
+                <div class="nle-lane a1" id="nleMusicTrack"></div>
+                <div class="nle-lane a2" id="nleSfxTrack"></div>
+                <div class="nle-playhead" id="nlePlayhead"><div class="nle-ph-head"></div></div>
               </div>
             </div>
           </div>
+
+          <!-- Selected SFX Inspector Strip (shown when clicking an SFX pill on Track A2) -->
+          <div class="nle-sfx-inspector" id="nleSfxInspector"></div>
         </section>
 
-        <!-- Cinema Hero Stage (Desktop Theater + 4K Before/After Compare) -->
+        <!-- Cinema Hero Stage -->
         <section class="cinema-stage" id="cinemaStage">
           <div class="stage-screen" id="stageScreen"></div>
           <div class="stage-footer">
@@ -674,7 +786,7 @@
     </div>
   </div>
 
-  <!-- Mobile Bottom Dock (4 crisp vector tabs, ZERO emojis) -->
+  <!-- Mobile Bottom Dock -->
   <nav class="mobile-dock" aria-label="Навигация">
     <button class="dock-btn active" id="dockVideo" data-dock="video">
       <svg viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="2.5"/><path d="M16 10l6-3v10l-6-3z"/></svg>
@@ -694,6 +806,49 @@
       <span class="dock-badge" id="dockBadge"></span>
     </button>
   </nav>
+
+  <!-- Settings & API Keys Modal (Gemini / fal.ai) -->
+  <div class="modal-backdrop" id="settingsModal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="sec-head" style="margin-bottom:14px">
+        <span class="label" style="font-size:14.5px">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+          Настройки и API-ключи
+        </span>
+        <button type="button" class="icon-btn" id="settingsCloseBtn"><svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+      </div>
+
+      <div class="settings-section">
+        <div class="sec-head" style="margin-bottom:6px">
+          <span style="font-size:12.5px;font-weight:700">Google Gemini API Key</span>
+          <span class="hint-pill" id="setGemStatus">Не задан</span>
+        </div>
+        <p style="margin:0 0 8px;font-size:11.5px;color:var(--text-2)">
+          Включает <b>AI-режиссёра</b> (улучшение промптов, 3 концепта с учётом камеры) и прямой <b>Google Nano Banana</b>. Получить бесплатный ключ можно в
+          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:var(--accent-2)">Google AI Studio</a>.
+        </p>
+        <input type="password" id="setGeminiInput" placeholder="AIzaSy…" autocomplete="off">
+        <div style="display:flex;gap:6px;margin-top:8px">
+          <button type="button" class="btn-xs accent" id="testGeminiBtn">Проверить ключ</button>
+          <button type="button" class="btn-xs danger" id="clearGeminiBtn" style="display:none">Сбросить</button>
+        </div>
+        <div id="setGemMsg" style="font-size:11.5px;margin-top:6px;min-height:16px"></div>
+      </div>
+
+      <div class="settings-section" style="margin-top:12px">
+        <div class="sec-head" style="margin-bottom:6px">
+          <span style="font-size:12.5px;font-weight:700">fal.ai API Key (опционально)</span>
+          <span class="hint-pill" id="setFalStatus">Не задан</span>
+        </div>
+        <p style="margin:0 0 8px;font-size:11.5px;color:var(--text-2)">
+          Единый ключ для Kling 3.0 / O1, Seedance 2.0, Nano Banana и 4K SeedVR2. Сохраняется на постоянном диске Railway.
+        </p>
+        <input type="password" id="setFalInput" placeholder="key_id:key_secret…" autocomplete="off">
+      </div>
+
+      <button type="button" class="btn-primary tinted" id="saveSettingsBtn" style="margin-top:14px">Сохранить настройки</button>
+    </div>
+  </div>
 
   <!-- Lightbox Modal -->
   <div class="lightbox" id="lightbox" role="dialog" aria-modal="true">
@@ -723,7 +878,7 @@
         <svg viewBox="0 0 24 24"><polygon points="12 3 14.8 9.2 21 12 14.8 14.8 12 21 9.2 14.8 3 12 9.2 9.2 12 3"/></svg>
       </div>
       <h2>Lilmonako Studio Pro</h2>
-      <p>Работай на компьютере с растягиваемым интерфейсом, монтажом, цветокоррекцией и Ctrl+V.</p>
+      <p>Работай на компьютере с CapCut-таймлайном, папкой звуков, цветокоррекцией и Ctrl+V.</p>
       <div class="login-steps">
         <div>1. Открой Telegram-бота <span id="loginBotLink"></span></div>
         <div>2. Отправь команду <code>/web</code></div>
@@ -736,6 +891,6 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script src="/static/app.js?v=6"></script>
+  <script src="/static/app.js?v=7"></script>
 </body>
 </html>
