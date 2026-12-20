@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="https://telegram.org/js/telegram-web-app.js?65"></script>
-  <link rel="stylesheet" href="/static/app.css?v=8">
+  <link rel="stylesheet" href="/static/app.css?v=9">
 </head>
 <body data-mode="video" data-engine="happywan" data-mobile-view="create" data-ed-tab="cut">
   <div class="ambient" aria-hidden="true">
@@ -211,7 +211,9 @@
                 <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M3 7V5a2 2 0 012-2h2M17 3h2a2 2 0 012 2v2M21 17v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2"/></svg>
                 Камера, оптика и переходы
               </span>
-              <button type="button" class="btn-xs" id="toggleCamGridBtn" style="padding:3px 7px;font-size:10px">3D-карточки</button>
+              <div style="display:flex;align-items:center;gap:5px">
+                <button type="button" class="btn-xs" id="toggleCamGridBtn" style="padding:3px 7px;font-size:10px">Скрыть 3D</button>
+              </div>
             </div>
 
             <!-- Live Optical Viewfinder Radar Canvas -->
@@ -224,7 +226,7 @@
             </div>
 
             <!-- Lens & Pace Controls -->
-            <div class="grid-2" style="margin-top:8px;margin-bottom:8px">
+            <div class="grid-2 cam-opt-grid" style="margin-top:8px;margin-bottom:8px">
               <div class="field">
                 <label>Оптика (Lens)</label>
                 <div class="seg-pills" id="camLensPills">
@@ -255,49 +257,78 @@
               <button type="button" class="chip" data-recipe="crane_reveal">Кран Финал</button>
             </div>
 
+            <div class="cam-swipe-hint">Свайпай 3D-карточки · нажми «+ В промпт», чтобы вставить тег в сценарий</div>
             <div class="camera-grid" id="cameraGrid">
-              <button type="button" class="cam-card" data-cam="dolly_in">
+              <div class="cam-card" role="button" tabindex="0" data-cam="dolly_in">
                 <div class="cam-stage"><div class="cam-scene"><div class="cam-floor"></div><div class="cam-subject"></div></div><div class="cam-reticle"></div></div>
-                <div class="cam-meta"><span class="cam-title">Dolly In</span><span class="cam-desc">Плавный наезд</span></div>
-              </button>
-              <button type="button" class="cam-card" data-cam="dolly_out">
+                <div class="cam-meta">
+                  <div class="cam-meta-txt"><span class="cam-title">Dolly In</span><span class="cam-desc">Плавный наезд</span></div>
+                  <button type="button" class="cam-ins-btn" data-inscam="dolly_in" title="Вставить [Камера: Dolly In] прямо в сценарий">+ В промпт</button>
+                </div>
+              </div>
+              <div class="cam-card" role="button" tabindex="0" data-cam="dolly_out">
                 <div class="cam-stage"><div class="cam-scene"><div class="cam-floor"></div><div class="cam-subject"></div></div><div class="cam-reticle"></div></div>
-                <div class="cam-meta"><span class="cam-title">Dolly Out</span><span class="cam-desc">Отъезд назад</span></div>
-              </button>
-              <button type="button" class="cam-card" data-cam="orbit_360">
+                <div class="cam-meta">
+                  <div class="cam-meta-txt"><span class="cam-title">Dolly Out</span><span class="cam-desc">Отъезд назад</span></div>
+                  <button type="button" class="cam-ins-btn" data-inscam="dolly_out" title="Вставить [Камера: Dolly Out] прямо в сценарий">+ В промпт</button>
+                </div>
+              </div>
+              <div class="cam-card" role="button" tabindex="0" data-cam="orbit_360">
                 <div class="cam-stage"><div class="cam-scene"><div class="cam-floor"></div><div class="cam-subject"></div></div><div class="cam-reticle"></div></div>
-                <div class="cam-meta"><span class="cam-title">Orbit 360</span><span class="cam-desc">Облёт вокруг</span></div>
-              </button>
-              <button type="button" class="cam-card" data-cam="fpv_drone">
+                <div class="cam-meta">
+                  <div class="cam-meta-txt"><span class="cam-title">Orbit 360</span><span class="cam-desc">Облёт вокруг</span></div>
+                  <button type="button" class="cam-ins-btn" data-inscam="orbit_360" title="Вставить [Камера: Orbit 360] прямо в сценарий">+ В промпт</button>
+                </div>
+              </div>
+              <div class="cam-card" role="button" tabindex="0" data-cam="fpv_drone">
                 <div class="cam-stage"><div class="cam-scene"><div class="cam-floor"></div><div class="cam-subject"></div></div><div class="cam-reticle"></div></div>
-                <div class="cam-meta"><span class="cam-title">FPV Drone</span><span class="cam-desc">Пролёт с креном</span></div>
-              </button>
-              <button type="button" class="cam-card" data-cam="crash_zoom">
+                <div class="cam-meta">
+                  <div class="cam-meta-txt"><span class="cam-title">FPV Drone</span><span class="cam-desc">Пролёт с креном</span></div>
+                  <button type="button" class="cam-ins-btn" data-inscam="fpv_drone" title="Вставить [Камера: FPV Drone] прямо в сценарий">+ В промпт</button>
+                </div>
+              </div>
+              <div class="cam-card" role="button" tabindex="0" data-cam="crash_zoom">
                 <div class="cam-stage"><div class="cam-scene"><div class="cam-floor"></div><div class="cam-subject"></div></div><div class="cam-reticle"></div></div>
-                <div class="cam-meta"><span class="cam-title">Crash Zoom</span><span class="cam-desc">Резкий зум</span></div>
-              </button>
-              <button type="button" class="cam-card" data-cam="crane_up">
+                <div class="cam-meta">
+                  <div class="cam-meta-txt"><span class="cam-title">Crash Zoom</span><span class="cam-desc">Резкий зум</span></div>
+                  <button type="button" class="cam-ins-btn" data-inscam="crash_zoom" title="Вставить [Камера: Crash Zoom] прямо в сценарий">+ В промпт</button>
+                </div>
+              </div>
+              <div class="cam-card" role="button" tabindex="0" data-cam="crane_up">
                 <div class="cam-stage"><div class="cam-scene"><div class="cam-floor"></div><div class="cam-subject"></div></div><div class="cam-reticle"></div></div>
-                <div class="cam-meta"><span class="cam-title">Crane Up</span><span class="cam-desc">Подъём крана</span></div>
-              </button>
-              <button type="button" class="cam-card" data-cam="handheld">
+                <div class="cam-meta">
+                  <div class="cam-meta-txt"><span class="cam-title">Crane Up</span><span class="cam-desc">Подъём крана</span></div>
+                  <button type="button" class="cam-ins-btn" data-inscam="crane_up" title="Вставить [Камера: Crane Up] прямо в сценарий">+ В промпт</button>
+                </div>
+              </div>
+              <div class="cam-card" role="button" tabindex="0" data-cam="handheld">
                 <div class="cam-stage"><div class="cam-scene"><div class="cam-floor"></div><div class="cam-subject"></div></div><div class="cam-reticle"></div></div>
-                <div class="cam-meta"><span class="cam-title">Handheld</span><span class="cam-desc">Ручная 35mm</span></div>
-              </button>
-              <button type="button" class="cam-card" data-cam="bullet_time">
+                <div class="cam-meta">
+                  <div class="cam-meta-txt"><span class="cam-title">Handheld</span><span class="cam-desc">Ручная 35mm</span></div>
+                  <button type="button" class="cam-ins-btn" data-inscam="handheld" title="Вставить [Камера: Handheld] прямо в сценарий">+ В промпт</button>
+                </div>
+              </div>
+              <div class="cam-card" role="button" tabindex="0" data-cam="bullet_time">
                 <div class="cam-stage"><div class="cam-scene"><div class="cam-floor"></div><div class="cam-subject"></div></div><div class="cam-reticle"></div></div>
-                <div class="cam-meta"><span class="cam-title">Bullet Time</span><span class="cam-desc">Стоп-время дуга</span></div>
-              </button>
-              <button type="button" class="cam-card" data-cam="tracking_side">
+                <div class="cam-meta">
+                  <div class="cam-meta-txt"><span class="cam-title">Bullet Time</span><span class="cam-desc">Стоп-время дуга</span></div>
+                  <button type="button" class="cam-ins-btn" data-inscam="bullet_time" title="Вставить [Камера: Bullet Time] прямо в сценарий">+ В промпт</button>
+                </div>
+              </div>
+              <div class="cam-card" role="button" tabindex="0" data-cam="tracking_side">
                 <div class="cam-stage"><div class="cam-scene"><div class="cam-floor"></div><div class="cam-subject"></div></div><div class="cam-reticle"></div></div>
-                <div class="cam-meta"><span class="cam-title">Side Track</span><span class="cam-desc">Проезд сбоку</span></div>
-              </button>
+                <div class="cam-meta">
+                  <div class="cam-meta-txt"><span class="cam-title">Side Track</span><span class="cam-desc">Проезд сбоку</span></div>
+                  <button type="button" class="cam-ins-btn" data-inscam="tracking_side" title="Вставить [Камера: Side Track] прямо в сценарий">+ В промпт</button>
+                </div>
+              </div>
             </div>
 
             <div class="cam-timeline-box">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
                 <span class="director-label">Хореография камеры и переходы</span>
-                <div style="display:flex;gap:4px">
+                <div style="display:flex;gap:4px;flex-wrap:wrap">
+                  <button type="button" class="btn-xs accent" id="insertCuesToPromptBtn" style="padding:3px 7px;font-size:10px">+ В промпт</button>
                   <button type="button" class="btn-xs" id="toggleCamPromptBtn" style="padding:3px 7px;font-size:10px">Что увидит AI</button>
                   <button type="button" class="btn-xs" id="clearCamCuesBtn" style="padding:3px 7px;font-size:10px">Сбросить</button>
                 </div>
@@ -468,21 +499,25 @@
           </section>
         </div>
 
-        <!-- PANE 3: CAPCUT NLE MONTAGE, SFX FOLDERS & PRO COLOR GRADING -->
+        <!-- PANE 3: CAPCUT NLE MONTAGE, TITLES/WATERMARK, FX HITS, SFX & .CUBE 3D LUTS -->
         <div class="pane" id="paneMontage">
-          <!-- 4 Clean Inspector Tool Tabs (Zero Endless Scroll!) -->
+          <!-- 5 Clean Inspector Tool Tabs -->
           <div class="ed-tool-tabs" id="edToolTabs">
             <button type="button" class="ed-tab-btn active" data-edtab="cut">
               <svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><line x1="20" y1="4" x2="8.1" y2="15.9"/><line x1="14.5" y1="14.5" x2="20" y2="20"/><line x1="8.1" y1="8.1" x2="12" y2="12"/></svg>
               <span>Нарезка</span>
             </button>
+            <button type="button" class="ed-tab-btn" data-edtab="titles">
+              <svg viewBox="0 0 24 24"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+              <span>Титры</span>
+            </button>
             <button type="button" class="ed-tab-btn" data-edtab="audio">
               <svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.3"/><circle cx="16.5" cy="16" r="2.3"/></svg>
-              <span>Звуки SFX</span>
+              <span>Звуки</span>
             </button>
             <button type="button" class="ed-tab-btn" data-edtab="color">
               <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></svg>
-              <span>Цветокор</span>
+              <span>Цвет</span>
             </button>
             <button type="button" class="ed-tab-btn" data-edtab="stitch">
               <svg viewBox="0 0 24 24"><rect x="3" y="5" width="7" height="14" rx="1.5"/><rect x="14" y="5" width="7" height="14" rx="1.5"/><path d="M10 12h4"/></svg>
@@ -550,12 +585,129 @@
                 </div>
               </div>
 
+              <!-- 1-Click Cinema Visual FX Hits on Timeline -->
+              <div class="v2-box" style="margin-top:10px">
+                <div class="sec-head" style="margin-bottom:7px">
+                  <span class="label" style="font-size:12px">
+                    <svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                    Кино-удары FX (в точку курсора)
+                  </span>
+                  <span class="hint-pill">Под бит</span>
+                </div>
+                <div class="fx-hit-bar" id="fxHitBar">
+                  <button type="button" class="chip" data-fx="shake">Impact Shake</button>
+                  <button type="button" class="chip" data-fx="flash">White Flash</button>
+                  <button type="button" class="chip" data-fx="glitch">RGB Glitch</button>
+                  <button type="button" class="chip" data-fx="zoom">Zoom Punch</button>
+                  <button type="button" class="chip" data-fx="burn">Film Burn</button>
+                </div>
+              </div>
+
               <div class="nle-cut-info">
                 <div>
-                  <div style="font-size:11.5px;font-weight:650" id="edSegSummary">Сегментов V1: 0 · Слоёв V2: 0</div>
+                  <div style="font-size:11.5px;font-weight:650" id="edSegSummary">Сегментов V1: 0</div>
                   <div style="font-size:10.5px;color:var(--text-3)">Тяни края клипа, жми B (разрез) или Ctrl+Z (отмена)</div>
                 </div>
                 <button type="button" class="btn-xs" id="edResetCutsBtn">Сброс</button>
+              </div>
+            </section>
+          </div>
+
+          <!-- TOOL TAB 2: KINETIC TITLES, REC TIMECODE & BRAND WATERMARK -->
+          <div class="ed-subpane" id="edPaneTitles">
+            <section class="card">
+              <div class="sec-head">
+                <span class="label">
+                  <svg viewBox="0 0 24 24"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+                  Кинетические заголовки (Дорожка T1)
+                </span>
+                <button type="button" class="btn-xs gold" id="addRecTcBtn">+ REC Таймкод</button>
+              </div>
+
+              <div class="field">
+                <label for="titText">Текст заголовка</label>
+                <input type="text" id="titText" placeholder="Например: MAYBE BABY · ГЛАВА I" maxlength="120" style="padding:9px 11px;font-size:13px">
+              </div>
+
+              <div class="field" style="margin-top:9px">
+                <label>Стиль типографики</label>
+                <div class="style-chips" id="titStylePills">
+                  <button type="button" class="chip active" data-tstyle="editorial">Apple Editorial</button>
+                  <button type="button" class="chip" data-tstyle="cinema_wide">Cinema Wide</button>
+                  <button type="button" class="chip" data-tstyle="kinetic_pill">Kinetic Pill</button>
+                  <button type="button" class="chip" data-tstyle="minimal_tag">Minimal Tag</button>
+                </div>
+              </div>
+
+              <div class="grid-2" style="margin-top:9px">
+                <div class="field">
+                  <label for="titPos">Позиция</label>
+                  <select id="titPos" style="padding:8px 10px;font-size:12px">
+                    <option value="bottom" selected>Низ (по центру)</option>
+                    <option value="center">Центр экрана</option>
+                    <option value="top">Верх (по центру)</option>
+                    <option value="corner_tl">Левый верх</option>
+                    <option value="corner_tr">Правый верх</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="titColor">Цвет текста</label>
+                  <select id="titColor" style="padding:8px 10px;font-size:12px">
+                    <option value="white" selected>Белый Титан</option>
+                    <option value="gold">Золото</option>
+                    <option value="crimson">Кармин</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="cslider-row" style="margin-top:9px">
+                <div class="cslider-head"><span>Размер шрифта</span><b id="titSizeVal">5.4%</b></div>
+                <input id="titSize" type="range" min="2.5" max="9.5" step="0.2" value="5.4">
+              </div>
+
+              <button type="button" class="btn-ai" id="addTitleBtn" style="width:100%;justify-content:center;margin-top:10px;padding:9px 12px">
+                + Добавить заголовок в точку курсора (T1)
+              </button>
+            </section>
+
+            <section class="card">
+              <div class="sec-head">
+                <span class="label">
+                  <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.5"/><path d="M21 16l-5-4.5L7 20"/></svg>
+                  Водяной знак бренда (PNG)
+                </span>
+                <button type="button" class="btn-xs danger" id="clearWmBtn" style="display:none">Убрать</button>
+              </div>
+
+              <label class="drop" id="edWatermarkDrop" for="edWatermarkInput">
+                <div class="drop-icon"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div>
+                <div class="drop-text">
+                  <strong id="edWmName">Загрузить PNG-логотип</strong>
+                  <small>Прозрачный PNG / WEBP · вшивается в финальный MP4</small>
+                </div>
+              </label>
+              <input id="edWatermarkInput" type="file" accept="image/png,image/webp,image/*">
+
+              <div id="edWmControls" style="display:none;margin-top:10px">
+                <div class="field">
+                  <label>Угол экрана</label>
+                  <div class="seg-pills" id="wmCornerPills">
+                    <button type="button" class="seg-pill" data-wmc="tl">↖ Верх Л</button>
+                    <button type="button" class="seg-pill active" data-wmc="tr">↗ Верх П</button>
+                    <button type="button" class="seg-pill" data-wmc="bl">↙ Низ Л</button>
+                    <button type="button" class="seg-pill" data-wmc="br">↘ Низ П</button>
+                  </div>
+                </div>
+                <div class="grid-2" style="margin-top:8px">
+                  <div class="cslider-row">
+                    <div class="cslider-head"><span>Размер</span><b id="wmScaleVal">14%</b></div>
+                    <input id="wmScale" type="range" min="6" max="32" step="1" value="14">
+                  </div>
+                  <div class="cslider-row">
+                    <div class="cslider-head"><span>Прозрачность</span><b id="wmOpacityVal">80%</b></div>
+                    <input id="wmOpacity" type="range" min="15" max="100" step="5" value="80">
+                  </div>
+                </div>
               </div>
             </section>
           </div>
@@ -609,9 +761,18 @@
               <div class="sec-head">
                 <span class="label">
                   <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></svg>
-                  Кино-LUT пресеты
+                  Кино-LUT и .cube 3D LUT
                 </span>
-                <button type="button" class="btn-xs" id="edResetColorBtn">Сбросить всё</button>
+                <div style="display:flex;gap:5px;align-items:center">
+                  <label class="btn-xs accent" for="cubeLutInput" style="cursor:pointer" title="Загрузить профессиональный .cube LUT из DaVinci / Sony / ARRI">+ .cube LUT</label>
+                  <input id="cubeLutInput" type="file" accept=".cube">
+                  <button type="button" class="btn-xs" id="edResetColorBtn">Сброс</button>
+                </div>
+              </div>
+
+              <div class="user-lut-wrap" id="userLutWrap" style="display:none">
+                <div class="director-label" style="margin-bottom:6px">Мои 3D LUT (.cube)</div>
+                <div class="lut-grid" id="userLutGrid"></div>
               </div>
 
               <div class="lut-grid" id="edLutGrid">
@@ -722,11 +883,14 @@
               <video id="edOverlayVideo" class="ed-overlay-video" playsinline muted preload="metadata"></video>
               <div class="ed-vignette" id="edVignetteOverlay"></div>
               <div class="ed-grain" id="edGrainOverlay"></div>
+              <div class="ed-fx-flash" id="edFxFlash"></div>
+              <div class="ed-title-layer" id="edTitleLayer"></div>
+              <img class="ed-wm-preview" id="edWmPreview" alt="">
             </div>
             <button type="button" class="ed-ab-btn" id="edCompareOrigBtn" title="Показать оригинал без цветокоррекции">До / После</button>
             <div class="ed-empty-overlay" id="edEmptyOverlay">
               <svg viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="2.5"/><path d="M16 10l6-3v10l-6-3z"/></svg>
-              <strong>Монтажный стол Pro (V2 + Multi-Audio)</strong>
+              <strong>Монтажный стол Pro</strong>
               <span>Нажми «Монтаж» на любом видео в галерее или загрузи MP4 / MOV слева</span>
             </div>
           </div>
@@ -754,13 +918,15 @@
             </div>
           </div>
 
-          <!-- Dynamic Multi-Layer Timeline (Ruler + Beats + V2 Overlays + V1 Filmstrip + Dynamic A1..A6 Audio Lanes) -->
+          <!-- Clean Active-Track Timeline (Shows V1 + active T1/FX/V2 + Audio lanes dynamically) -->
           <div class="nle-timeline-shell">
             <div class="nle-track-headers" id="nleTrackHeaders"></div>
             <div class="nle-scroll" id="nleScroll">
               <div class="nle-lanes" id="nleLanes">
                 <div class="nle-ruler" id="nleRuler"></div>
-                <div class="nle-lane v2" id="nleOverlayTrack"></div>
+                <div class="nle-lane t1" id="nleTitleTrack" style="display:none"></div>
+                <div class="nle-lane fx" id="nleFxTrack" style="display:none"></div>
+                <div class="nle-lane v2" id="nleOverlayTrack" style="display:none"></div>
                 <div class="nle-lane v1" id="nleVideoTrack"></div>
                 <div class="nle-audio-lanes" id="nleAudioLanes"></div>
                 <div class="nle-drop-guide" id="nleDropGuide"><span id="nleDropTime">0.0с</span></div>
@@ -769,7 +935,16 @@
             </div>
           </div>
 
-          <!-- Dynamic Context Inspector Strip (for selected V2 Video Layer OR selected Audio/SFX Clip) -->
+          <!-- Minimal CapCut-style Quick-Add Layer Bar -->
+          <div class="nle-quick-bar">
+            <span class="nle-quick-lbl">Добавить слой:</span>
+            <button type="button" class="btn-xs" id="quickAddTitleBtn">+ Титр T1</button>
+            <button type="button" class="btn-xs" id="quickAddFxBtn">+ FX-удар</button>
+            <button type="button" class="btn-xs" id="quickAddV2Btn">+ Видео V2</button>
+            <button type="button" class="btn-xs" id="quickAddAudioBtn">+ Аудио</button>
+          </div>
+
+          <!-- Dynamic Context Inspector Strip (for selected T1 Title, FX Hit, V2 Video Layer OR Audio Clip) -->
           <div class="nle-sfx-inspector" id="nleClipInspector"></div>
         </section>
 
@@ -919,6 +1094,6 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script src="/static/app.js?v=8"></script>
+  <script src="/static/app.js?v=9"></script>
 </body>
 </html>

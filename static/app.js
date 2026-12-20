@@ -147,6 +147,37 @@
     { id: 'lighten', label: 'Lighten (Свечение)' },
   ];
 
+  const FX_SPECS = [
+    { id: 'shake',  label: 'Impact Shake', dur: 0.35 },
+    { id: 'flash',  label: 'White Flash',  dur: 0.22 },
+    { id: 'glitch', label: 'RGB Glitch',   dur: 0.35 },
+    { id: 'zoom',   label: 'Zoom Punch',   dur: 0.30 },
+    { id: 'burn',   label: 'Film Burn',    dur: 0.45 },
+  ];
+
+  const TITLE_STYLES = [
+    { id: 'editorial',    label: 'Apple Editorial' },
+    { id: 'cinema_wide',  label: 'Cinema Wide' },
+    { id: 'kinetic_pill', label: 'Kinetic Pill' },
+    { id: 'minimal_tag',  label: 'Minimal Tag' },
+    { id: 'rec_tc',       label: 'REC Таймкод' },
+  ];
+
+  const TITLE_POSITIONS = [
+    { id: 'bottom',    label: 'Низ (центр)' },
+    { id: 'center',    label: 'Центр' },
+    { id: 'top',       label: 'Верх (центр)' },
+    { id: 'corner_tl', label: 'Левый верх' },
+    { id: 'corner_tr', label: 'Правый верх' },
+  ];
+
+  const TITLE_COLORS = {
+    white: '#f5f5f7',
+    gold: '#f5d08a',
+    crimson: '#ff5a6e',
+    dark: '#111218',
+  };
+
   const MODE_LABELS = { r2v: 'R2V', t2v: 'T2V', i2v: 'A→B', v2v_edit: 'V2V', extend: 'Extend', edit: 'Монтаж', stitch: 'Склейка' };
   const ENGINE_LABELS = { happywan: 'HappyWan', kling: 'Kling 3.0', seedance: 'Seedance 2', edit: 'Монтаж', stitch: 'Склейка' };
 
@@ -207,13 +238,21 @@
     edThumbs: [],
     edOverlays: [],           // [{ uid, sourceType, jobId, url, title, origDur, start, trimStart, trimEnd, mode, x, y, scale, opacity, volume }]
     edSelectedOverlayUid: null,
+    edTitles: [],             // [{ uid, style, text, pos, color, size, start, duration }]
+    edSelectedTitleUid: null,
+    edFxClips: [],            // [{ uid, kind, time, duration }]
+    edSelectedFxUid: null,
+    titStyle: 'editorial',
+    edWatermarkFile: null,
+    edWatermarkUrl: '',
+    edWatermarkCfg: { corner: 'tr', scale: 0.14, opacity: 0.80 },
     edAudioLanes: [
-      { id: 0, name: 'Музыка', muted: false, solo: false },
-      { id: 1, name: 'SFX', muted: false, solo: false },
-      { id: 2, name: 'Звук 3', muted: false, solo: false },
+      { id: 0, name: 'Аудио', muted: false, solo: false },
     ],
     edAudioClips: [],         // [{ uid, kind:'music'|'sfx', sfxId, url, title, lane, time, offset, duration, volume, fade }]
     edSelectedAudioUid: null,
+    userLuts: [],             // [{ id, title, preview_css }]
+    lutsLoaded: false,
     edBeats: [],              // auto-detected beat timestamps (seconds)
     edSnapBeats: false,
     edSpeed: 1,
@@ -280,10 +319,43 @@
   function haptic(kind = 'light') {
     try {
       if (tg && tg.HapticFeedback) {
-        if (kind === 'success' || kind === 'error') tg.HapticFeedback.notificationOccurred(kind);
+        if (kind === 'selection') tg.HapticFeedback.selectionChanged();
+        else if (kind === 'success' || kind === 'error') tg.HapticFeedback.notificationOccurred(kind);
         else tg.HapticFeedback.impactOccurred(kind);
       }
     } catch (_) {}
+  }
+
+  let _lastSliderHaptic = 0;
+  function wireTactileControls() {
+    const startDrag = (el) => {
+      if (!el || el.tagName !== 'INPUT' || el.type !== 'range') return;
+      el.classList.add('is-dragging');
+      const wrap = el.closest('.cslider-row, .slider-wrap');
+      if (wrap) wrap.classList.add('is-dragging');
+      haptic('light');
+    };
+    const endDrag = () => {
+      qsa('input[type="range"].is-dragging').forEach((el) => el.classList.remove('is-dragging'));
+      qsa('.cslider-row.is-dragging, .slider-wrap.is-dragging').forEach((w) => w.classList.remove('is-dragging'));
+    };
+    document.addEventListener('pointerdown', (e) => {
+      const rng = e.target && e.target.closest ? e.target.closest('input[type="range"]') : null;
+      if (rng) startDrag(rng);
+      const tapBtn = e.target && e.target.closest ? e.target.closest('.btn-xs, .chip, .seg-pill, .gmode-btn, .ed-tab-btn, .ratio-btn, .dock-btn, .cam-ins-btn, .lut-btn') : null;
+      if (tapBtn) haptic('selection');
+    }, { passive: true });
+    window.addEventListener('pointerup', endDrag, { passive: true });
+    window.addEventListener('pointercancel', endDrag, { passive: true });
+    document.addEventListener('input', (e) => {
+      if (e.target && e.target.tagName === 'INPUT' && e.target.type === 'range') {
+        const now = performance.now();
+        if (now - _lastSliderHaptic > 55) {
+          _lastSliderHaptic = now;
+          haptic('selection');
+        }
+      }
+    }, { passive: true });
   }
 
   function fmtDate(ts) {
@@ -329,6 +401,8 @@
     return JSON.stringify({
       segments: state.edSegments,
       overlays: state.edOverlays.map((o) => ({ ...o })),
+      titles: state.edTitles.map((t) => ({ ...t })),
+      fxClips: state.edFxClips.map((f) => ({ ...f })),
       audioLanes: state.edAudioLanes.map((l) => ({ ...l })),
       audioClips: state.edAudioClips.map((c) => ({ ...c })),
       speed: state.edSpeed,
@@ -350,6 +424,8 @@
       const s = JSON.parse(snapStr);
       state.edSegments = s.segments || [];
       state.edOverlays = s.overlays || [];
+      state.edTitles = s.titles || [];
+      state.edFxClips = s.fxClips || [];
       state.edAudioLanes = s.audioLanes || state.edAudioLanes;
       state.edAudioClips = s.audioClips || [];
       state.edSpeed = s.speed || 1;
@@ -359,7 +435,7 @@
       }
       renderNleTimeline();
       renderClipInspector();
-      syncOverlayVideoPreview(state.edPlayheadTl);
+      syncAllMonitorOverlays(state.edPlayheadTl);
     } catch (_) {}
   }
 
@@ -452,6 +528,7 @@
     syncStageVisibility();
     if (mode === 'montage') {
       if (!state.sfxLoaded && state.authed) loadSfxLibrary();
+      if (!state.lutsLoaded && state.authed) loadUserLuts();
       renderOverlayGalleryStrip();
       renderNleTimeline();
       if (state.edTab === 'stitch') renderGallery();
@@ -468,16 +545,18 @@
   }
 
   function setEdTab(tab) {
-    if (!['cut', 'audio', 'color', 'stitch'].includes(tab)) return;
+    if (!['cut', 'titles', 'audio', 'color', 'stitch'].includes(tab)) return;
     state.edTab = tab;
     document.body.dataset.edTab = tab;
     qsa('#edToolTabs .ed-tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.edtab === tab));
     $('edPaneCut').classList.toggle('active', tab === 'cut');
+    $('edPaneTitles').classList.toggle('active', tab === 'titles');
     $('edPaneAudio').classList.toggle('active', tab === 'audio');
     $('edPaneColor').classList.toggle('active', tab === 'color');
     $('edPaneStitch').classList.toggle('active', tab === 'stitch');
     $('edExportCard').style.display = tab === 'stitch' ? 'none' : '';
     if (tab === 'audio' && !state.sfxLoaded && state.authed) loadSfxLibrary();
+    if (tab === 'color' && !state.lutsLoaded && state.authed) loadUserLuts();
     if (tab === 'stitch' && state.edPlaying) stopEditorPlayback();
     syncStageVisibility();
     renderGallery();
@@ -806,6 +885,46 @@
       })
       .filter((c) => c.end > c.start);
     renderCameraCues();
+  }
+
+  function insertCameraTagIntoPrompt(move) {
+    const label = CAM_LABELS[move];
+    if (!label) return;
+    const ta = $('videoPrompt');
+    if (!ta) return;
+    const tag = `[Камера: ${label}]`;
+    const val = ta.value || '';
+    const start = typeof ta.selectionStart === 'number' ? ta.selectionStart : val.length;
+    const end = typeof ta.selectionEnd === 'number' ? ta.selectionEnd : val.length;
+    const before = val.slice(0, start);
+    const after = val.slice(end);
+    const padL = before && !/\s$/.test(before) ? ' ' : '';
+    const padR = after && !/^\s/.test(after) ? ' ' : ' ';
+    const nextVal = `${before}${padL}${tag}${padR}${after}`;
+    ta.value = nextVal.trimEnd() + (after ? '' : ' ');
+    $('videoPromptCount').textContent = ta.value.length;
+    ta.focus();
+    const pos = (before + padL + tag + padR).length;
+    try { ta.setSelectionRange(pos, pos); } catch (_) {}
+    haptic('light');
+    toast(`Вставлено в промпт: ${tag}`);
+  }
+
+  function insertAllCameraCuesIntoPrompt() {
+    if (!state.cameraCues.length) {
+      toast('Сначала выбери движение камеры или нажми «+ В промпт» на карточке');
+      return;
+    }
+    const ta = $('videoPrompt');
+    if (!ta) return;
+    const parts = state.cameraCues.map((c) => `[Камера: ${CAM_LABELS[c.move] || c.move}]`);
+    const snippet = parts.join(' → ');
+    const cur = ta.value.trim();
+    ta.value = cur ? `${cur}\n${snippet} ` : `${snippet} `;
+    $('videoPromptCount').textContent = ta.value.length;
+    ta.focus();
+    haptic('light');
+    toast('Теги камеры вставлены в сценарий');
   }
 
   function addCameraCue(move) {
@@ -1322,11 +1441,23 @@
     return Math.round(best * 100) / 100;
   }
 
-  function addSfxClipToLane(item, targetLane = 1, targetTime = null) {
+  function addSfxClipToLane(item, targetLane = null, targetTime = null) {
     const total = Math.max(0.5, getTotalTimelineDur());
     const rawT = targetTime !== null ? targetTime : state.edPlayheadTl;
     const t = Math.max(0, Math.min(Math.max(0, total - 0.1), snapToBeatIfEnabled(rawT)));
-    const lane = Math.max(0, Math.min(state.edAudioLanes.length - 1, targetLane));
+    let lane = targetLane;
+    if (lane === null || lane === undefined) {
+      const hasMusicOn0 = state.edAudioClips.some((c) => c.lane === 0 && c.kind === 'music');
+      if (hasMusicOn0 && state.edAudioLanes.length < 2) {
+        state.edAudioLanes.push({ id: 1, name: 'SFX', muted: false, solo: false });
+        lane = 1;
+      } else if (hasMusicOn0 && state.edAudioLanes.length >= 2) {
+        lane = 1;
+      } else {
+        lane = 0;
+      }
+    }
+    lane = Math.max(0, Math.min(state.edAudioLanes.length - 1, lane));
     const clip = {
       uid: uidStr('aud'),
       kind: 'sfx',
@@ -1341,8 +1472,7 @@
       fade: false,
     };
     state.edAudioClips.push(clip);
-    state.edSelectedAudioUid = clip.uid;
-    state.edSelectedOverlayUid = null;
+    selectEdItem('audio', clip.uid);
     pushEdHistory();
     renderNleTimeline();
     renderClipInspector();
@@ -1392,7 +1522,7 @@
         qsa('.nle-lane.drop-hover').forEach((l) => l.classList.remove('drop-hover'));
       });
       row.querySelector('.sfx-play').addEventListener('click', (e) => { e.stopPropagation(); auditionSfx(item, row); });
-      row.querySelector('.sfx-add').addEventListener('click', (e) => { e.stopPropagation(); addSfxClipToLane(item, Math.min(1, state.edAudioLanes.length - 1), null); });
+      row.querySelector('.sfx-add').addEventListener('click', (e) => { e.stopPropagation(); addSfxClipToLane(item, null, null); });
       const del = row.querySelector('.sfx-del');
       if (del) {
         del.addEventListener('click', async (e) => {
@@ -1417,6 +1547,244 @@
       renderSfxLibrary();
       toast(`«${created.title}» добавлен в «Мои звуки»`);
     } catch (err) { toast(err.message); }
+  }
+
+  // ---------------- Selection Helper, Kinetic Titles (T1), Brand Watermark, FX Hits & .cube LUTs ----------------
+
+  function selectEdItem(kind, uid) {
+    state.edSelectedOverlayUid = kind === 'overlay' ? uid : null;
+    state.edSelectedAudioUid = kind === 'audio' ? uid : null;
+    state.edSelectedTitleUid = kind === 'title' ? uid : null;
+    state.edSelectedFxUid = kind === 'fx' ? uid : null;
+  }
+
+  function addTitleClip(opts = {}) {
+    const total = Math.max(1, getTotalTimelineDur());
+    const style = opts.style || state.titStyle || 'editorial';
+    const isRec = style === 'rec_tc';
+    const text = isRec ? 'REC 24FPS · 4K' : ((opts.text !== undefined ? opts.text : $('titText').value).trim());
+    if (!isRec && !text) {
+      toast('Введи текст заголовка сверху');
+      if ($('titText')) $('titText').focus();
+      return;
+    }
+    const start = isRec ? 0 : Math.max(0, Math.min(Math.max(0, total - 0.5), snapToBeatIfEnabled(state.edPlayheadTl)));
+    const duration = isRec ? total : Math.min(Math.max(1.2, total - start), 3.0);
+    const clip = {
+      uid: uidStr('tit'),
+      style,
+      text: text.slice(0, 120),
+      pos: opts.pos || (isRec ? 'corner_tl' : ($('titPos') ? $('titPos').value : 'bottom')),
+      color: opts.color || ($('titColor') ? $('titColor').value : 'white'),
+      size: opts.size || (isRec ? 3.2 : (parseFloat($('titSize') ? $('titSize').value : '5.4') || 5.4)),
+      start: Math.round(start * 20) / 20,
+      duration: Math.round(duration * 20) / 20,
+    };
+    state.edTitles.push(clip);
+    selectEdItem('title', clip.uid);
+    if (!isRec && $('titText')) $('titText').value = '';
+    pushEdHistory();
+    renderNleTimeline();
+    renderClipInspector();
+    syncAllMonitorOverlays(state.edPlayheadTl);
+    haptic('light');
+    toast(isRec ? 'REC Таймкод добавлен на T1' : `Заголовок «${clip.text.slice(0, 22)}» на T1`);
+  }
+
+  function fmtRecClock(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const hh = String(Math.floor(s / 3600)).padStart(2, '0');
+    const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+    const ss = String(s % 60).padStart(2, '0');
+    return `${hh}:${mm}:${ss}`;
+  }
+
+  function syncTitleOverlayPreview(tlSec) {
+    const layer = $('edTitleLayer');
+    const box = $('edCanvasBox');
+    if (!layer || !box) return;
+    const active = state.edTitles.filter((t) => tlSec >= t.start - 0.03 && tlSec <= t.start + t.duration + 0.03);
+    if (!active.length) {
+      layer.innerHTML = '';
+      return;
+    }
+    const boxH = box.clientHeight || 300;
+    layer.innerHTML = active.map((t) => {
+      const col = TITLE_COLORS[t.color] || '#f5f5f7';
+      const px = Math.max(11, Math.round(boxH * ((t.size || 5.4) / 100)));
+      if (t.style === 'rec_tc') {
+        const recPx = Math.max(10, Math.round(boxH * 0.032));
+        return `<div class="ed-title-item st-rec_tc pos-${esc(t.pos || 'corner_tl')}" style="font-size:${recPx}px;color:#f5f5f7"><span class="ed-rec-dot"></span>REC ${fmtRecClock(tlSec)} · 24FPS · 4K</div>`;
+      }
+      const effPx = t.style === 'minimal_tag' ? Math.max(10, Math.round(px * 0.65)) : px;
+      return `<div class="ed-title-item st-${esc(t.style)} pos-${esc(t.pos || 'bottom')}" style="font-size:${effPx}px;color:${col}">${esc(t.text)}</div>`;
+    }).join('');
+  }
+
+  function setWatermarkFile(file) {
+    if (!file) return;
+    if (state.edWatermarkUrl) URL.revokeObjectURL(state.edWatermarkUrl);
+    state.edWatermarkFile = file;
+    state.edWatermarkUrl = URL.createObjectURL(file);
+    $('edWmName').textContent = file.name.slice(0, 34);
+    $('clearWmBtn').style.display = '';
+    $('edWmControls').style.display = '';
+    syncWatermarkPreview();
+    toast('Логотип-водяной знак добавлен на экран');
+  }
+
+  function clearWatermark() {
+    if (state.edWatermarkUrl) URL.revokeObjectURL(state.edWatermarkUrl);
+    state.edWatermarkFile = null;
+    state.edWatermarkUrl = '';
+    if ($('edWatermarkInput')) $('edWatermarkInput').value = '';
+    $('edWmName').textContent = 'Загрузить PNG-логотип';
+    $('clearWmBtn').style.display = 'none';
+    $('edWmControls').style.display = 'none';
+    syncWatermarkPreview();
+    toast('Водяной знак убран');
+  }
+
+  function syncWatermarkPreview() {
+    const img = $('edWmPreview');
+    if (!img) return;
+    if (!state.edWatermarkUrl) {
+      img.classList.remove('show');
+      img.removeAttribute('src');
+      return;
+    }
+    const cfg = state.edWatermarkCfg;
+    if (img.src !== state.edWatermarkUrl) img.src = state.edWatermarkUrl;
+    img.classList.add('show');
+    img.style.width = `${Math.round(cfg.scale * 100)}%`;
+    img.style.opacity = String(cfg.opacity);
+    img.style.top = cfg.corner.startsWith('t') ? '4%' : 'auto';
+    img.style.bottom = cfg.corner.startsWith('b') ? '4%' : 'auto';
+    img.style.left = cfg.corner.endsWith('l') ? '3.5%' : 'auto';
+    img.style.right = cfg.corner.endsWith('r') ? '3.5%' : 'auto';
+  }
+
+  function addFxClip(kind) {
+    const spec = FX_SPECS.find((x) => x.id === kind) || FX_SPECS[0];
+    const total = Math.max(0.5, getTotalTimelineDur());
+    const t = Math.max(0, Math.min(Math.max(0, total - 0.15), snapToBeatIfEnabled(state.edPlayheadTl)));
+    const clip = {
+      uid: uidStr('fx'),
+      kind: spec.id,
+      time: Math.round(t * 20) / 20,
+      duration: spec.dur,
+    };
+    state.edFxClips.push(clip);
+    selectEdItem('fx', clip.uid);
+    pushEdHistory();
+    renderNleTimeline();
+    renderClipInspector();
+    syncFxPreview(state.edPlayheadTl, true);
+    haptic('light');
+    toast(`FX «${spec.label}» на ${clip.time.toFixed(2)}с`);
+  }
+
+  function syncFxPreview(tlSec, forceBurst = false) {
+    const box = $('edCanvasBox');
+    const flash = $('edFxFlash');
+    if (!box || !flash) return;
+    const active = state.edFxClips.filter((f) => tlSec >= f.time - 0.03 && tlSec <= f.time + f.duration + 0.03);
+    const kinds = new Set(active.map((f) => f.kind));
+    box.classList.toggle('fx-shake', kinds.has('shake'));
+    box.classList.toggle('fx-zoom', kinds.has('zoom'));
+    box.classList.toggle('fx-glitch', kinds.has('glitch'));
+    flash.className = 'ed-fx-flash' + (kinds.has('flash') ? ' flash' : (kinds.has('burn') ? ' burn' : ''));
+    if (forceBurst && !state.edPlaying && active.length) {
+      clearTimeout(syncFxPreview._t);
+      syncFxPreview._t = setTimeout(() => {
+        if (!state.edPlaying) {
+          box.classList.remove('fx-shake', 'fx-zoom', 'fx-glitch');
+          flash.className = 'ed-fx-flash';
+        }
+      }, 420);
+    }
+  }
+
+  function syncAllMonitorOverlays(tlSec) {
+    syncOverlayVideoPreview(tlSec);
+    syncTitleOverlayPreview(tlSec);
+    syncFxPreview(tlSec, false);
+    syncWatermarkPreview();
+  }
+
+  async function loadUserLuts() {
+    try {
+      const list = await api('/api/luts');
+      state.userLuts = Array.isArray(list) ? list : [];
+      state.lutsLoaded = true;
+      renderUserLuts();
+    } catch (_) {}
+  }
+
+  function renderUserLuts() {
+    const wrap = $('userLutWrap');
+    const grid = $('userLutGrid');
+    if (!wrap || !grid) return;
+    if (!state.userLuts.length) {
+      wrap.style.display = 'none';
+      grid.innerHTML = '';
+      return;
+    }
+    wrap.style.display = '';
+    const frameUrl = state.edThumbs[Math.floor(state.edThumbs.length / 2)] || state.edThumbs[0] || '';
+    grid.innerHTML = state.userLuts.map((l) => `
+      <div class="lut-btn${state.edLut === l.id ? ' active' : ''}" role="button" tabindex="0" data-lut="${esc(l.id)}">
+        <div class="lut-thumb" style="${frameUrl ? `background-image:url('${frameUrl}');` : ''}filter:${esc(l.preview_css || 'none')}"></div>
+        <span>${esc(l.title)}</span>
+        <button type="button" class="lut-del-btn" data-dlut="${esc(l.id)}" title="Удалить .cube LUT">×</button>
+      </div>
+    `).join('');
+
+    grid.querySelectorAll('.lut-btn').forEach((btn) => {
+      const lid = btn.dataset.lut;
+      btn.addEventListener('click', (e) => {
+        if (e.target.closest('.lut-del-btn')) return;
+        state.edLut = lid;
+        qsa('#edLutGrid .lut-btn, #userLutGrid .lut-btn').forEach((x) => x.classList.toggle('active', x.dataset.lut === lid));
+        applyEditorColorFilter();
+        haptic('light');
+      });
+      const del = btn.querySelector('.lut-del-btn');
+      if (del) {
+        del.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          try {
+            await api(`/api/luts/${lid}`, { method: 'DELETE' });
+            state.userLuts = state.userLuts.filter((x) => x.id !== lid);
+            if (state.edLut === lid) {
+              state.edLut = 'none';
+              qsa('#edLutGrid .lut-btn').forEach((x) => x.classList.toggle('active', x.dataset.lut === 'none'));
+              applyEditorColorFilter();
+            }
+            renderUserLuts();
+            toast('LUT удалён');
+          } catch (err) { toast(err.message); }
+        });
+      }
+    });
+  }
+
+  async function uploadCubeLut(file) {
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.cube')) { toast('Нужен файл формата .cube'); return; }
+    const fd = new FormData();
+    fd.append('cube', file);
+    fd.append('title', file.name.replace(/\.cube$/i, '').slice(0, 60));
+    try {
+      const created = await api('/api/luts/upload', { method: 'POST', body: fd });
+      state.userLuts.unshift(created);
+      state.edLut = created.id;
+      renderUserLuts();
+      qsa('#edLutGrid .lut-btn, #userLutGrid .lut-btn').forEach((x) => x.classList.toggle('active', x.dataset.lut === created.id));
+      applyEditorColorFilter();
+      haptic('success');
+      toast(`3D LUT «${created.title}» импортирован`);
+    } catch (err) { toast(err.message, 3500); }
   }
 
   // ---------------- Multi-Layer Video Overlays (Track V2) ----------------
@@ -1471,12 +1839,11 @@
     };
     mediaRegistry.set(uid, { url, file: null });
     state.edOverlays.push(ov);
-    state.edSelectedOverlayUid = uid;
-    state.edSelectedAudioUid = null;
+    selectEdItem('overlay', uid);
     pushEdHistory();
     renderNleTimeline();
     renderClipInspector();
-    syncOverlayVideoPreview(state.edPlayheadTl);
+    syncAllMonitorOverlays(state.edPlayheadTl);
     toast('Видео-слой добавлен на дорожку V2');
   }
 
@@ -1496,12 +1863,11 @@
     };
     mediaRegistry.set(uid, { url, file });
     state.edOverlays.push(ov);
-    state.edSelectedOverlayUid = uid;
-    state.edSelectedAudioUid = null;
+    selectEdItem('overlay', uid);
     pushEdHistory();
     renderNleTimeline();
     renderClipInspector();
-    syncOverlayVideoPreview(state.edPlayheadTl);
+    syncAllMonitorOverlays(state.edPlayheadTl);
     toast(`Слой V2 «${ov.title}» добавлен поверх видео`);
   }
 
@@ -1579,9 +1945,16 @@
       const uid = uidStr('aud');
       mediaRegistry.set(uid, { url, file: f });
 
-      // Pick first empty lane or lane 0
+      // Pick first empty lane, or auto-create a new lane if lane 0 is occupied
       let targetLane = state.edAudioLanes.findIndex((l) => !state.edAudioClips.some((c) => c.lane === l.id));
-      if (targetLane < 0) targetLane = 0;
+      if (targetLane < 0) {
+        if (state.edAudioLanes.length < 6) {
+          targetLane = state.edAudioLanes.length;
+          state.edAudioLanes.push({ id: targetLane, name: `Аудио ${targetLane + 1}`, muted: false, solo: false });
+        } else {
+          targetLane = 0;
+        }
+      }
 
       const clip = {
         uid, kind: 'music', sfxId: '', url,
@@ -1590,8 +1963,7 @@
         volume: 1.0, fade: true,
       };
       state.edAudioClips.push(clip);
-      state.edSelectedAudioUid = uid;
-      state.edSelectedOverlayUid = null;
+      selectEdItem('audio', uid);
       pushEdHistory();
       renderNleTimeline();
       renderClipInspector();
@@ -1657,7 +2029,7 @@
     const { srcTime } = timelineToSource(clamped);
     const vid = $('edPreviewVideo');
     if (state.edVideoUrl && isFinite(srcTime)) { try { vid.currentTime = srcTime; } catch (_) {} }
-    syncOverlayVideoPreview(clamped);
+    syncAllMonitorOverlays(clamped);
     updatePlayheadVisual();
   }
 
@@ -1668,7 +2040,12 @@
     if (ph) ph.style.left = `${pct.toFixed(3)}%`;
     $('edTimecode').textContent = `${fmtTC(state.edPlayheadTl)} / ${fmtTC(total)}`;
     $('edCutSummary').textContent = `Итог: ${total.toFixed(1)}с`;
-    $('edSegSummary').textContent = `Сегментов V1: ${state.edSegments.length} · Слоёв V2: ${state.edOverlays.length} · Аудио: ${state.edAudioClips.length}`;
+    const parts = [`V1: ${state.edSegments.length}`];
+    if (state.edOverlays.length) parts.push(`V2: ${state.edOverlays.length}`);
+    if (state.edTitles.length) parts.push(`Титры: ${state.edTitles.length}`);
+    if (state.edFxClips.length) parts.push(`FX: ${state.edFxClips.length}`);
+    if (state.edAudioClips.length) parts.push(`Аудио: ${state.edAudioClips.length}`);
+    $('edSegSummary').textContent = parts.join(' · ');
   }
 
   async function extractVideoFilmstrip(url, dur) {
@@ -1695,6 +2072,13 @@
   }
 
   function buildCssFilterForLut(lutKey, fine = false) {
+    if (lutKey && lutKey.startsWith('cube_')) {
+      const custom = state.userLuts.find((x) => x.id === lutKey);
+      const baseCss = (custom && custom.preview_css) ? custom.preview_css : '';
+      if (!fine) return baseCss || 'none';
+      const fineCss = buildCssFilterForLut('none', true);
+      return `${baseCss} ${fineCss}`.trim();
+    }
     const base = LUT_PREVIEW[lutKey] || LUT_PREVIEW.none;
     const br = fine ? state.edBright + state.edShadows * 0.08 + state.edHighlights * 0.06 : 0;
     const co = fine ? state.edCont * (1 + state.edHighlights * 0.12 - state.edShadows * 0.08) : 1;
@@ -1719,6 +2103,7 @@
       if (frameUrl) thumb.style.backgroundImage = `url("${frameUrl}")`;
       thumb.style.filter = buildCssFilterForLut(btn.dataset.lut, false);
     });
+    renderUserLuts();
   }
 
   function applyEditorColorFilter() {
@@ -1738,6 +2123,8 @@
     const headers = $('nleTrackHeaders');
     const lanes = $('nleLanes');
     const ruler = $('nleRuler');
+    const titTrack = $('nleTitleTrack');
+    const fxTrack = $('nleFxTrack');
     const ovTrack = $('nleOverlayTrack');
     const vTrack = $('nleVideoTrack');
     const aWrap = $('nleAudioLanes');
@@ -1746,10 +2133,19 @@
     const total = Math.max(1, getTotalTimelineDur());
     lanes.style.width = `${Math.round(state.edZoom * 100)}%`;
 
-    // 1. Track Headers (Ruler + V2 + V1 + Dynamic Audio Lanes + Add Lane Button)
+    const showT1 = state.edTitles.length > 0;
+    const showFx = state.edFxClips.length > 0;
+    const showV2 = state.edOverlays.length > 0;
+    titTrack.style.display = showT1 ? '' : 'none';
+    fxTrack.style.display = showFx ? '' : 'none';
+    ovTrack.style.display = showV2 ? '' : 'none';
+
+    // 1. Clean Active-Track Headers (Only show T1/FX/V2 when populated + V1 + Active Audio Lanes!)
     headers.innerHTML = `
       <div class="nle-th-ruler">Время</div>
-      <div class="nle-th v2"><strong>V2</strong><span>Поверх</span></div>
+      ${showT1 ? '<div class="nle-th t1"><strong>T1</strong><span>Титры</span></div>' : ''}
+      ${showFx ? '<div class="nle-th fx"><strong>FX</strong><span>Удары</span></div>' : ''}
+      ${showV2 ? '<div class="nle-th v2"><strong>V2</strong><span>Поверх</span></div>' : ''}
       <div class="nle-th v1"><strong>V1</strong><span>Видео</span></div>
       ${state.edAudioLanes.map((l, idx) => `
         <div class="nle-th audio" data-hlane="${idx}">
@@ -1763,7 +2159,6 @@
           <span>${esc(l.name)}</span>
         </div>
       `).join('')}
-      <button type="button" class="nle-add-lane-btn" id="nleAddLaneBtn">+ Дорожка</button>
     `;
     headers.querySelectorAll('[data-lmute]').forEach((b) => b.addEventListener('click', () => {
       const i = parseInt(b.dataset.lmute, 10);
@@ -1775,7 +2170,6 @@
       state.edAudioLanes[i].solo = !state.edAudioLanes[i].solo;
       renderNleTimeline();
     }));
-    $('nleAddLaneBtn').addEventListener('click', addAudioLane);
 
     // 2. Ruler + Gold Auto-Beat Markers
     const step = total <= 6 ? 1 : (total <= 18 ? 2 : 5);
@@ -1790,9 +2184,146 @@
     });
     ruler.innerHTML = rHtml;
 
-    // 3. Track V2 (Video Overlays on top of V1!)
-    if (!state.edOverlays.length) {
-      ovTrack.innerHTML = '<div class="nle-lane-hint">Слой V2 — добавь второе видео поверх (PiP / Сплит 50/50 / Screen) слева</div>';
+    // 2.5 Track T1 (Kinetic Titles & REC Timecode — auto sub-row packing so overlapping titles never collide!)
+    if (showT1) {
+      const sortedT = [...state.edTitles].sort((a, b) => a.start - b.start);
+      const rowEnds = [];
+      const rowMap = new Map();
+      sortedT.forEach((t) => {
+        const endT = t.start + Math.max(0.5, t.duration);
+        let r = rowEnds.findIndex((re) => t.start >= re - 0.02);
+        if (r < 0) { r = rowEnds.length; rowEnds.push(endT); }
+        else rowEnds[r] = endT;
+        rowMap.set(t.uid, r);
+      });
+      const tRows = Math.max(1, rowEnds.length);
+      const tLaneH = 4 + tRows * 30;
+      titTrack.style.height = `${tLaneH}px`;
+      const tHead = headers.querySelector('.nle-th.t1');
+      if (tHead) tHead.style.height = `${tLaneH}px`;
+
+      titTrack.innerHTML = state.edTitles.map((t) => {
+        const left = Math.max(0, Math.min(94, (t.start / total) * 100));
+        const width = Math.max(8, Math.min(100 - left, (t.duration / total) * 100));
+        const sel = t.uid === state.edSelectedTitleUid ? ' selected' : '';
+        const lbl = t.style === 'rec_tc' ? 'REC 24FPS · 4K' : t.text;
+        const topPx = 4 + (rowMap.get(t.uid) || 0) * 30;
+        return `
+          <div class="nle-tclip${sel}" data-tuid="${esc(t.uid)}" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;top:${topPx}px">
+            <span>${esc(lbl)}</span>
+            <button type="button" class="nle-aclip-rm" data-trm="${esc(t.uid)}">×</button>
+            <div class="clip-handle right" data-tedge="right"></div>
+          </div>`;
+      }).join('');
+
+      titTrack.querySelectorAll('.nle-tclip').forEach((el) => {
+        const uid = el.dataset.tuid;
+        el.querySelector('[data-trm]').addEventListener('click', (e) => {
+          e.stopPropagation();
+          state.edTitles = state.edTitles.filter((x) => x.uid !== uid);
+          if (state.edSelectedTitleUid === uid) state.edSelectedTitleUid = null;
+          pushEdHistory(); renderNleTimeline(); renderClipInspector(); syncAllMonitorOverlays(state.edPlayheadTl);
+        });
+        el.addEventListener('pointerdown', (e) => {
+          if (e.target.closest('.nle-aclip-rm')) return;
+          e.stopPropagation();
+          selectEdItem('title', uid);
+          titTrack.querySelectorAll('.nle-tclip').forEach((c) => c.classList.toggle('selected', c.dataset.tuid === uid));
+          renderClipInspector();
+
+          const tit = state.edTitles.find((x) => x.uid === uid);
+          if (!tit) return;
+          const isResize = Boolean(e.target.closest('.clip-handle'));
+          const startX = e.clientX;
+          const origStart = tit.start;
+          const origDur = tit.duration;
+          const laneW = lanes.getBoundingClientRect().width || 600;
+          el.setPointerCapture(e.pointerId);
+
+          const onMove = (ev) => {
+            const dt = ((ev.clientX - startX) / laneW) * total;
+            if (isResize) {
+              tit.duration = Math.round(Math.max(0.35, Math.min(total - tit.start, origDur + dt)) * 20) / 20;
+            } else {
+              tit.start = Math.max(0, Math.min(Math.max(0, total - 0.35), snapToBeatIfEnabled(origStart + dt)));
+            }
+            renderNleTimeline();
+            syncTitleOverlayPreview(state.edPlayheadTl);
+          };
+          const onUp = () => {
+            el.removeEventListener('pointermove', onMove);
+            el.removeEventListener('pointerup', onUp);
+            el.removeEventListener('pointercancel', onUp);
+            pushEdHistory(); renderClipInspector();
+          };
+          el.addEventListener('pointermove', onMove);
+          el.addEventListener('pointerup', onUp);
+          el.addEventListener('pointercancel', onUp);
+        });
+      });
+    } else {
+      titTrack.innerHTML = '';
+    }
+
+    // 2.8 Track FX (Visual FX Hits synced to beats)
+    if (showFx) {
+      fxTrack.innerHTML = state.edFxClips.map((f) => {
+        const left = Math.max(0, Math.min(92, (f.time / total) * 100));
+        const width = Math.max(7, Math.min(100 - left, (f.duration / total) * 100));
+        const sel = f.uid === state.edSelectedFxUid ? ' selected' : '';
+        const spec = FX_SPECS.find((s) => s.id === f.kind);
+        return `
+          <div class="nle-fxclip${sel}" data-fxuid="${esc(f.uid)}" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%">
+            <span>${esc(spec ? spec.label : f.kind)}</span>
+            <button type="button" class="nle-aclip-rm" data-fxrm="${esc(f.uid)}">×</button>
+          </div>`;
+      }).join('');
+
+      fxTrack.querySelectorAll('.nle-fxclip').forEach((el) => {
+        const uid = el.dataset.fxuid;
+        el.querySelector('[data-fxrm]').addEventListener('click', (e) => {
+          e.stopPropagation();
+          state.edFxClips = state.edFxClips.filter((x) => x.uid !== uid);
+          if (state.edSelectedFxUid === uid) state.edSelectedFxUid = null;
+          pushEdHistory(); renderNleTimeline(); renderClipInspector(); syncFxPreview(state.edPlayheadTl, false);
+        });
+        el.addEventListener('pointerdown', (e) => {
+          if (e.target.closest('.nle-aclip-rm')) return;
+          e.stopPropagation();
+          selectEdItem('fx', uid);
+          fxTrack.querySelectorAll('.nle-fxclip').forEach((c) => c.classList.toggle('selected', c.dataset.fxuid === uid));
+          renderClipInspector();
+
+          const fx = state.edFxClips.find((x) => x.uid === uid);
+          if (!fx) return;
+          const startX = e.clientX;
+          const origTime = fx.time;
+          const laneW = lanes.getBoundingClientRect().width || 600;
+          el.setPointerCapture(e.pointerId);
+
+          const onMove = (ev) => {
+            const dt = ((ev.clientX - startX) / laneW) * total;
+            fx.time = Math.max(0, Math.min(Math.max(0, total - 0.15), snapToBeatIfEnabled(origTime + dt)));
+            el.style.left = `${((fx.time / total) * 100).toFixed(2)}%`;
+          };
+          const onUp = () => {
+            el.removeEventListener('pointermove', onMove);
+            el.removeEventListener('pointerup', onUp);
+            el.removeEventListener('pointercancel', onUp);
+            pushEdHistory(); renderNleTimeline(); renderClipInspector();
+          };
+          el.addEventListener('pointermove', onMove);
+          el.addEventListener('pointerup', onUp);
+          el.addEventListener('pointercancel', onUp);
+        });
+      });
+    } else {
+      fxTrack.innerHTML = '';
+    }
+
+    // 3. Track V2 (Video Overlays on top of V1 — only rendered when populated!)
+    if (!showV2) {
+      ovTrack.innerHTML = '';
     } else {
       ovTrack.innerHTML = state.edOverlays.map((ov) => {
         const dur = Math.max(0.2, ov.trimEnd - ov.trimStart);
@@ -1820,8 +2351,7 @@
         el.addEventListener('pointerdown', (e) => {
           if (e.target.closest('.nle-aclip-rm')) return;
           e.stopPropagation();
-          state.edSelectedOverlayUid = uid;
-          state.edSelectedAudioUid = null;
+          selectEdItem('overlay', uid);
           ovTrack.querySelectorAll('.nle-ovclip').forEach((c) => c.classList.toggle('selected', c.dataset.ovuid === uid));
           renderClipInspector();
 
@@ -1972,8 +2502,7 @@
       el.addEventListener('pointerdown', (e) => {
         if (e.target.closest('.nle-aclip-rm')) return;
         e.stopPropagation();
-        state.edSelectedAudioUid = uid;
-        state.edSelectedOverlayUid = null;
+        selectEdItem('audio', uid);
         aWrap.querySelectorAll('.nle-aclip').forEach((c) => c.classList.toggle('selected', c.dataset.auid === uid));
         renderClipInspector();
 
@@ -2018,11 +2547,53 @@
     updatePlayheadVisual();
   }
 
-  // ---------------- Context Inspector Strip (V2 Overlay OR Audio Clip) ----------------
+  // ---------------- Context Inspector Strip (T1 Title / FX Hit / V2 Overlay / Audio Clip) ----------------
 
   function renderClipInspector() {
     const bar = $('nleClipInspector');
     if (!bar) return;
+
+    const tit = state.edTitles.find((x) => x.uid === state.edSelectedTitleUid);
+    if (tit) {
+      bar.classList.add('show');
+      const stOpts = TITLE_STYLES.map((s) => `<option value="${esc(s.id)}"${s.id === tit.style ? ' selected' : ''}>${esc(s.label)}</option>`).join('');
+      const posOpts = TITLE_POSITIONS.map((p) => `<option value="${esc(p.id)}"${p.id === tit.pos ? ' selected' : ''}>${esc(p.label)}</option>`).join('');
+      const colOpts = [['white', 'Белый'], ['gold', 'Золото'], ['crimson', 'Кармин']].map(([id, lbl]) => `<option value="${id}"${id === tit.color ? ' selected' : ''}>${lbl}</option>`).join('');
+      bar.innerHTML = `
+        <strong>T1:</strong>
+        ${tit.style !== 'rec_tc' ? `<input type="text" id="tInspText" value="${esc(tit.text)}" style="width:140px;padding:4px 7px;font-size:11.5px">` : '<span class="hint-pill">REC 24FPS · 4K</span>'}
+        <select id="tInspStyle" style="width:auto;padding:4px 7px;font-size:11px">${stOpts}</select>
+        <select id="tInspPos" style="width:auto;padding:4px 7px;font-size:11px">${posOpts}</select>
+        ${tit.style !== 'rec_tc' ? `<select id="tInspCol" style="width:auto;padding:4px 7px;font-size:11px">${colOpts}</select><label style="display:inline-flex;align-items:center;gap:4px">Размер <input type="range" id="tInspSz" min="2.5" max="9.5" step="0.2" value="${tit.size}" style="width:60px"></label>` : ''}
+        <button type="button" class="btn-xs danger" id="tInspDel" style="margin-left:auto">Удалить T1</button>
+      `;
+      if ($('tInspText')) $('tInspText').addEventListener('input', (e) => { tit.text = e.target.value; renderNleTimeline(); syncTitleOverlayPreview(state.edPlayheadTl); });
+      $('tInspStyle').addEventListener('change', (e) => { tit.style = e.target.value; pushEdHistory(); renderNleTimeline(); renderClipInspector(); syncTitleOverlayPreview(state.edPlayheadTl); });
+      $('tInspPos').addEventListener('change', (e) => { tit.pos = e.target.value; pushEdHistory(); syncTitleOverlayPreview(state.edPlayheadTl); });
+      if ($('tInspCol')) $('tInspCol').addEventListener('change', (e) => { tit.color = e.target.value; pushEdHistory(); syncTitleOverlayPreview(state.edPlayheadTl); });
+      if ($('tInspSz')) $('tInspSz').addEventListener('input', (e) => { tit.size = parseFloat(e.target.value) || 5.4; syncTitleOverlayPreview(state.edPlayheadTl); });
+      $('tInspDel').addEventListener('click', () => { state.edTitles = state.edTitles.filter((x) => x.uid !== tit.uid); state.edSelectedTitleUid = null; pushEdHistory(); renderNleTimeline(); renderClipInspector(); syncTitleOverlayPreview(state.edPlayheadTl); });
+      return;
+    }
+
+    const fx = state.edFxClips.find((x) => x.uid === state.edSelectedFxUid);
+    if (fx) {
+      bar.classList.add('show');
+      const fxOpts = FX_SPECS.map((s) => `<option value="${esc(s.id)}"${s.id === fx.kind ? ' selected' : ''}>${esc(s.label)}</option>`).join('');
+      bar.innerHTML = `
+        <strong>FX-удар:</strong>
+        <span class="hint-pill">${fx.time.toFixed(2)}с</span>
+        <select id="fxInspKind" style="width:auto;padding:4px 7px;font-size:11px">${fxOpts}</select>
+        <label style="display:inline-flex;align-items:center;gap:5px">Длит. <span id="fxDurLbl">${fx.duration.toFixed(2)}с</span> <input type="range" id="fxInspDur" min="0.15" max="1.2" step="0.05" value="${fx.duration}" style="width:74px"></label>
+        <button type="button" class="btn-xs" id="fxTestBtn">Тест FX</button>
+        <button type="button" class="btn-xs danger" id="fxInspDel" style="margin-left:auto">Удалить FX</button>
+      `;
+      $('fxInspKind').addEventListener('change', (e) => { fx.kind = e.target.value; pushEdHistory(); renderNleTimeline(); syncFxPreview(fx.time, true); });
+      $('fxInspDur').addEventListener('input', (e) => { fx.duration = parseFloat(e.target.value) || 0.35; $('fxDurLbl').textContent = `${fx.duration.toFixed(2)}с`; renderNleTimeline(); });
+      $('fxTestBtn').addEventListener('click', () => { seekTimeline(fx.time); syncFxPreview(fx.time, true); });
+      $('fxInspDel').addEventListener('click', () => { state.edFxClips = state.edFxClips.filter((x) => x.uid !== fx.uid); state.edSelectedFxUid = null; pushEdHistory(); renderNleTimeline(); renderClipInspector(); syncFxPreview(state.edPlayheadTl, false); });
+      return;
+    }
 
     const ov = state.edOverlays.find((x) => x.uid === state.edSelectedOverlayUid);
     if (ov) {
@@ -2100,6 +2671,18 @@
   }
 
   function deleteSelectedSegment() {
+    if (state.edSelectedTitleUid) {
+      state.edTitles = state.edTitles.filter((x) => x.uid !== state.edSelectedTitleUid);
+      state.edSelectedTitleUid = null;
+      pushEdHistory(); renderNleTimeline(); renderClipInspector(); syncTitleOverlayPreview(state.edPlayheadTl);
+      toast('Заголовок T1 удалён'); return;
+    }
+    if (state.edSelectedFxUid) {
+      state.edFxClips = state.edFxClips.filter((x) => x.uid !== state.edSelectedFxUid);
+      state.edSelectedFxUid = null;
+      pushEdHistory(); renderNleTimeline(); renderClipInspector(); syncFxPreview(state.edPlayheadTl, false);
+      toast('FX-удар удалён'); return;
+    }
     if (state.edSelectedOverlayUid) {
       state.edOverlays = state.edOverlays.filter((x) => x.uid !== state.edSelectedOverlayUid);
       state.edSelectedOverlayUid = null;
@@ -2179,6 +2762,8 @@
     if ($('edOverlayVideo')) $('edOverlayVideo').pause();
     state.edActiveAudioPlayers.forEach((a) => { try { a.pause(); } catch (_) {} });
     state.edActiveAudioPlayers.clear();
+    if ($('edCanvasBox')) $('edCanvasBox').classList.remove('fx-shake', 'fx-zoom', 'fx-glitch');
+    if ($('edFxFlash')) $('edFxFlash').className = 'ed-fx-flash';
     if ($('edPlayBtn')) $('edPlayBtn').textContent = 'Воспроизвести';
   }
 
@@ -2197,7 +2782,7 @@
     state.edLastTl = state.edPlayheadTl - 0.03;
     $('edPlayBtn').textContent = 'Пауза';
     vid.play().catch(() => {});
-    syncOverlayVideoPreview(state.edPlayheadTl);
+    syncAllMonitorOverlays(state.edPlayheadTl);
 
     // Start any audio clip already spanning current playhead
     state.edAudioClips.forEach((c) => {
@@ -2232,7 +2817,7 @@
     state.edLut = 'none';
     state.edBright = 0; state.edCont = 1; state.edSat = 1; state.edWarm = 0; state.edTint = 0;
     state.edShadows = 0; state.edHighlights = 0; state.edVig = 0; state.edGrain = 0;
-    qsa('#edLutGrid .lut-btn').forEach((b) => b.classList.toggle('active', b.dataset.lut === 'none'));
+    qsa('#edLutGrid .lut-btn, #userLutGrid .lut-btn').forEach((b) => b.classList.toggle('active', b.dataset.lut === 'none'));
     $('cBright').value = '0'; $('cBrightVal').textContent = '0.00';
     $('cCont').value = '1'; $('cContVal').textContent = '1.00';
     $('cSat').value = '1'; $('cSatVal').textContent = '1.00';
@@ -2319,6 +2904,18 @@
       }
     }
     fd.append('audio_tracks', JSON.stringify(audPayload));
+
+    // Pack T1 Kinetic Titles / REC Timecode, FX Hits & Brand PNG Watermark
+    fd.append('title_tracks', JSON.stringify(state.edTitles.map((t) => ({
+      style: t.style, text: t.text, pos: t.pos, color: t.color, size: t.size, start: t.start, duration: t.duration,
+    }))));
+    fd.append('fx_tracks', JSON.stringify(state.edFxClips.map((f) => ({
+      kind: f.kind, time: f.time, duration: f.duration,
+    }))));
+    if (state.edWatermarkFile) {
+      fd.append('watermark', state.edWatermarkFile);
+      fd.append('watermark_cfg', JSON.stringify(state.edWatermarkCfg));
+    }
 
     try {
       const res = await api('/api/editor/render', { method: 'POST', body: fd });
@@ -2848,12 +3445,28 @@
       $('camAiPreview').textContent = compileAiCameraPreview();
     }));
     qsa('#camRecipes [data-recipe]').forEach((b) => b.addEventListener('click', () => applyCameraRecipe(b.dataset.recipe)));
-    qsa('#cameraGrid .cam-card').forEach((c) => c.addEventListener('click', () => addCameraCue(c.dataset.cam)));
+    qsa('#cameraGrid .cam-card').forEach((c) => {
+      c.addEventListener('click', (e) => {
+        if (e.target.closest('.cam-ins-btn')) return;
+        addCameraCue(c.dataset.cam);
+      });
+      c.addEventListener('keydown', (e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('.cam-ins-btn')) {
+          e.preventDefault();
+          addCameraCue(c.dataset.cam);
+        }
+      });
+    });
+    qsa('#cameraGrid .cam-ins-btn').forEach((btn) => btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      insertCameraTagIntoPrompt(btn.dataset.inscam);
+    }));
+    $('insertCuesToPromptBtn').addEventListener('click', insertAllCameraCuesIntoPrompt);
     $('clearCamCuesBtn').addEventListener('click', () => { state.cameraCues = []; renderCameraCues(); });
     $('toggleCamPromptBtn').addEventListener('click', () => $('camAiPreview').classList.toggle('show'));
     $('toggleCamGridBtn').addEventListener('click', (e) => {
       const collapsed = $('cameraGrid').classList.toggle('collapsed');
-      e.currentTarget.textContent = collapsed ? 'Показать 3D' : '3D-карточки';
+      e.currentTarget.textContent = collapsed ? 'Показать 3D' : 'Скрыть 3D';
     });
 
     // Video & Nano Render Controls
@@ -2906,7 +3519,7 @@
       if (newTl >= state.edLastTl) tickEditorAudioSync(state.edLastTl, newTl);
       state.edLastTl = newTl;
       state.edPlayheadTl = newTl;
-      syncOverlayVideoPreview(newTl);
+      syncAllMonitorOverlays(newTl);
       updatePlayheadVisual();
     });
     edVid.addEventListener('ended', () => { if (state.edPlaying) stopEditorPlayback(); });
@@ -2921,9 +3534,16 @@
         e.preventDefault();
         if (state.edPlaying) stopEditorPlayback();
         el.setPointerCapture(e.pointerId);
+        $('nlePlayhead').classList.add('scrubbing');
+        haptic('light');
         scrubFromClientX(e.clientX);
         const onMove = (ev) => scrubFromClientX(ev.clientX);
-        const onUp = () => { el.removeEventListener('pointermove', onMove); el.removeEventListener('pointerup', onUp); el.removeEventListener('pointercancel', onUp); };
+        const onUp = () => {
+          $('nlePlayhead').classList.remove('scrubbing');
+          el.removeEventListener('pointermove', onMove);
+          el.removeEventListener('pointerup', onUp);
+          el.removeEventListener('pointercancel', onUp);
+        };
         el.addEventListener('pointermove', onMove);
         el.addEventListener('pointerup', onUp);
         el.addEventListener('pointercancel', onUp);
@@ -2962,6 +3582,47 @@
     wireDropZone($('edAudioDrop'), (files) => addEditorAudioFiles(files));
     $('edVidVol').addEventListener('input', (e) => { state.edVidVol = parseFloat(e.target.value); $('edVidVolVal').textContent = `${Math.round(state.edVidVol * 100)}%`; edVid.volume = Math.min(1, state.edVidVol); edVid.muted = state.edVidVol <= 0.01; });
 
+    // Quick-Add Layer Bar, FX Hits, Kinetic Titles, Brand Watermark & .cube 3D LUTs
+    $('quickAddTitleBtn').addEventListener('click', () => { setEdTab('titles'); if ($('titText')) $('titText').focus(); });
+    $('quickAddFxBtn').addEventListener('click', () => { addFxClip('shake'); });
+    $('quickAddV2Btn').addEventListener('click', () => { setEdTab('cut'); toast('Выбери видео в галерее или нажми «+ С ПК» в блоке V2'); });
+    $('quickAddAudioBtn').addEventListener('click', () => {
+      if (state.edTab === 'audio' && state.edAudioClips.length) addAudioLane();
+      else setEdTab('audio');
+    });
+
+    qsa('#fxHitBar [data-fx]').forEach((b) => b.addEventListener('click', () => addFxClip(b.dataset.fx)));
+    qsa('#titStylePills .chip').forEach((c) => c.addEventListener('click', () => {
+      state.titStyle = c.dataset.tstyle;
+      qsa('#titStylePills .chip').forEach((x) => x.classList.toggle('active', x === c));
+    }));
+    $('titSize').addEventListener('input', (e) => { $('titSizeVal').textContent = `${parseFloat(e.target.value).toFixed(1)}%`; });
+    $('addTitleBtn').addEventListener('click', () => addTitleClip());
+    $('addRecTcBtn').addEventListener('click', () => addTitleClip({ style: 'rec_tc', pos: 'corner_tl', size: 3.2 }));
+
+    $('edWatermarkInput').addEventListener('change', (e) => { if (e.target.files[0]) setWatermarkFile(e.target.files[0]); e.target.value = ''; });
+    wireDropZone($('edWatermarkDrop'), (files) => { if (files[0]) setWatermarkFile(files[0]); });
+    $('clearWmBtn').addEventListener('click', clearWatermark);
+    qsa('#wmCornerPills .seg-pill').forEach((p) => p.addEventListener('click', () => {
+      state.edWatermarkCfg.corner = p.dataset.wmc;
+      qsa('#wmCornerPills .seg-pill').forEach((x) => x.classList.toggle('active', x === p));
+      syncWatermarkPreview();
+    }));
+    $('wmScale').addEventListener('input', (e) => {
+      const pct = parseInt(e.target.value, 10) || 14;
+      state.edWatermarkCfg.scale = pct / 100;
+      $('wmScaleVal').textContent = `${pct}%`;
+      syncWatermarkPreview();
+    });
+    $('wmOpacity').addEventListener('input', (e) => {
+      const pct = parseInt(e.target.value, 10) || 80;
+      state.edWatermarkCfg.opacity = pct / 100;
+      $('wmOpacityVal').textContent = `${pct}%`;
+      syncWatermarkPreview();
+    });
+
+    $('cubeLutInput').addEventListener('change', (e) => { if (e.target.files[0]) uploadCubeLut(e.target.files[0]); e.target.value = ''; });
+
     // Color Grading
     const abBtn = $('edCompareOrigBtn');
     abBtn.addEventListener('click', () => {
@@ -2972,7 +3633,7 @@
     });
     qsa('#edLutGrid .lut-btn').forEach((b) => b.addEventListener('click', () => {
       state.edLut = b.dataset.lut;
-      qsa('#edLutGrid .lut-btn').forEach((x) => x.classList.toggle('active', x === b));
+      qsa('#edLutGrid .lut-btn, #userLutGrid .lut-btn').forEach((x) => x.classList.toggle('active', x.dataset.lut === state.edLut));
       applyEditorColorFilter();
     }));
     const bindColorSlider = (id, prop, valId, fmt) => {
@@ -3059,10 +3720,12 @@
     if (state.authed) {
       loadSavedPrompts();
       loadSfxLibrary();
+      loadUserLuts();
     }
   }
 
   initSplitter();
+  wireTactileControls();
   wireEvents();
   bootstrap();
 })();

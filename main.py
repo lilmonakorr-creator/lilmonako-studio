@@ -6,6 +6,7 @@ import json
 import math
 import os
 import random
+import re
 import secrets
 import shutil
 import sqlite3
@@ -56,6 +57,7 @@ VIDEO_DIR = DATA_DIR / "videos"
 IMAGE_DIR = DATA_DIR / "images"
 SFX_PACK_DIR = DATA_DIR / "sfx_pack"
 CUSTOM_SFX_DIR = DATA_DIR / "custom_sfx"
+LUT_DIR = DATA_DIR / "luts"
 DB_PATH = DATA_DIR / "app.sqlite3"
 STATIC_DIR = BASE_DIR / "static"
 
@@ -315,6 +317,7 @@ def init_db() -> None:
     IMAGE_DIR.mkdir(parents=True, exist_ok=True)
     SFX_PACK_DIR.mkdir(parents=True, exist_ok=True)
     CUSTOM_SFX_DIR.mkdir(parents=True, exist_ok=True)
+    LUT_DIR.mkdir(parents=True, exist_ok=True)
 
     with db() as c:
         c.executescript("""
@@ -437,6 +440,17 @@ def init_db() -> None:
             );
             CREATE INDEX IF NOT EXISTS idx_user_sfx_user
                 ON user_sfx(user_id, created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS user_luts (
+                id TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                preview_css TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_user_luts_user
+                ON user_luts(user_id, created_at DESC);
         """)
 
         cols = {r["name"] for r in c.execute("PRAGMA table_info(jobs)").fetchall()}
@@ -809,6 +823,112 @@ def sign_sfx(sfx_id: str, user_id: int) -> str:
     return sign_media("sfx", sfx_id, user_id)
 
 
+# ---------------------------------------------------------------- .cube 3D LUT парсер и FFmpeg хелперы
+
+def _esc_ff_path(p: Path) -> str:
+    s = p.resolve().as_posix()
+    return s.replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+
+
+def _find_ffmpeg_font() -> Path | None:
+    candidates = [
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+        Path("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"),
+        Path("/usr/share/fonts/truetype/freefont/FreeSansBold.ttf"),
+        Path("C:/Windows/Fonts/arialbd.ttf"),
+        Path("C:/Windows/Fonts/segoeuib.ttf"),
+        Path("C:/Windows/Fonts/arial.ttf"),
+        Path("/System/Library/Fonts/Supplemental/Arial Bold.ttf"),
+    ]
+    for p in candidates:
+        if p.is_file():
+            return p
+    return None
+
+
+def parse_cube_lut_preview(path: Path) -> tuple[str, str]:
+    """Validates a .cube 3D LUT file and computes an accurate CSS filter preview string."""
+    size = 0
+    title = path.stem
+    pts: list[tuple[float, float, float]] = []
+    with path.open("r", encoding="utf-8", errors="ignore") as fh:
+        for raw in fh:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            up = line.upper()
+            if up.startswith("TITLE"):
+                t = line[5:].strip().strip('"').strip("'")
+                if t:
+                    title = t[:60]
+                continue
+            if up.startswith("LUT_3D_SIZE"):
+                parts = line.split()
+                if len(parts) >= 2 and parts[1].isdigit():
+                    size = int(parts[1])
+                continue
+            if up.startswith(("DOMAIN_MIN", "DOMAIN_MAX", "LUT_1D_SIZE")):
+                continue
+            cols = line.split()
+            if len(cols) >= 3:
+                try:
+                    pts.append((float(cols[0]), float(cols[1]), float(cols[2])))
+                except ValueError:
+                    continue
+
+    if size < 2 or size > 65 or len(pts) < size * size * size:
+        raise ValueError("Файл не является корректным 3D .cube LUT (нужен LUT_3D_SIZE и таблица RGB)")
+
+    def sample(r_n: float, g_n: float, b_n: float) -> tuple[float, float, float]:
+        ri = max(0, min(size - 1, int(round(r_n * (size - 1)))))
+        gi = max(0, min(size - 1, int(round(g_n * (size - 1)))))
+        bi = max(0, min(size - 1, int(round(b_n * (size - 1)))))
+        # Standard .cube order: R fastest, then G, then B
+        return pts[ri + gi * size + bi * size * size]
+
+    idx_lo = max(0, min(size - 1, int(round(0.18 * (size - 1)))))
+    idx_mid = max(0, min(size - 1, int(round(0.50 * (size - 1)))))
+    idx_hi = max(0, min(size - 1, int(round(0.82 * (size - 1)))))
+    if idx_hi == idx_lo:
+        idx_lo, idx_hi = 0, size - 1
+    n_lo = idx_lo / (size - 1)
+    n_mid = idx_mid / (size - 1)
+    n_hi = idx_hi / (size - 1)
+
+    lo = pts[idx_lo + idx_lo * size + idx_lo * size * size]
+    mid = pts[idx_mid + idx_mid * size + idx_mid * size * size]
+    hi = pts[idx_hi + idx_hi * size + idx_hi * size * size]
+    red = sample(0.85, 0.25, 0.25)
+    blu = sample(0.25, 0.25, 0.85)
+
+    lum_lo = (lo[0] + lo[1] + lo[2]) / 3.0
+    lum_mid = (mid[0] + mid[1] + mid[2]) / 3.0
+    lum_hi = (hi[0] + hi[1] + hi[2]) / 3.0
+    brightness = max(0.65, min(1.40, 1.0 + (lum_mid - n_mid) * 1.1))
+    contrast = max(0.65, min(1.65, (lum_hi - lum_lo) / max(0.15, n_hi - n_lo)))
+    sat_r = max(red) - min(red)
+    sat_b = max(blu) - min(blu)
+    r_span = abs(round(0.85 * (size - 1)) - round(0.25 * (size - 1))) / (size - 1)
+    sat = max(0.0, min(2.0, ((sat_r + sat_b) / 2.0) / max(0.2, r_span)))
+    warmth = (mid[0] - mid[2]) * 1.6
+    sepia = max(0.0, min(0.45, warmth * 0.6))
+    hue = max(-35.0, min(35.0, -warmth * 22.0))
+    css = f"brightness({brightness:.2f}) contrast({contrast:.2f}) saturate({sat:.2f}) sepia({sepia:.2f}) hue-rotate({hue:.1f}deg)"
+    return title, css
+
+
+def resolve_user_lut_path(uid: int, lut_key: str) -> Path | None:
+    if not lut_key or not lut_key.startswith("cube_"):
+        return None
+    with db() as c:
+        row = c.execute("SELECT filename FROM user_luts WHERE id=? AND user_id=?", (lut_key, uid)).fetchone()
+    if row:
+        p = LUT_DIR / str(uid) / row["filename"]
+        if p.is_file():
+            return p
+    return None
+
+
 # ---------------------------------------------------------------- аутентификация
 
 def verify_init_data(raw: str) -> dict:
@@ -1171,6 +1291,12 @@ def _render_edited_video_sync(
     sfx_items: list[tuple[Path, float, float]] | None = None,
     overlay_items: list[dict] | None = None,
     audio_items: list[dict] | None = None,
+    cube_lut_path: Path | None = None,
+    title_items: list[dict] | None = None,
+    fx_items: list[dict] | None = None,
+    watermark_path: Path | None = None,
+    watermark_cfg: dict | None = None,
+    work_dir: Path | None = None,
 ) -> float:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
@@ -1223,6 +1349,9 @@ def _render_edited_video_sync(
     else:
         vf_parts.append(f"scale={base_w}:{base_h}")
     vf_parts.append("fps=24")
+
+    if cube_lut_path and cube_lut_path.is_file():
+        vf_parts.append(f"lut3d=file='{_esc_ff_path(cube_lut_path)}':interp=tetrahedral")
 
     if abs(b) > 0.005 or abs(c - 1.0) > 0.01 or abs(s - 1.0) > 0.01:
         vf_parts.append(f"eq=brightness={b:.3f}:contrast={c:.3f}:saturation={s:.3f}")
@@ -1309,6 +1438,12 @@ def _render_edited_video_sync(
         else:
             cmd += ["-i", str(at["path"])]
         multi_audio_inputs.append((next_idx, at))
+        next_idx += 1
+
+    wm_idx: int | None = None
+    if watermark_path and watermark_path.is_file():
+        cmd += ["-i", str(watermark_path)]
+        wm_idx = next_idx
         next_idx += 1
 
     filter_parts: list[str] = []
@@ -1400,6 +1535,126 @@ def _render_edited_video_sync(
                 f"enable='between(t,{ov_start:.3f},{end_t:.3f})':eof_action=pass{next_v}"
             )
         cur_v = next_v
+
+    # Visual FX Hits (Impact Shake, White Flash, RGB Split Glitch, Zoom Punch, Film Burn)
+    valid_fx = [
+        f for f in (fx_items or [])
+        if isinstance(f, dict) and float(f.get("time", 0.0)) < final_dur
+    ][:12]
+    for fx_i, fx in enumerate(valid_fx):
+        kind = str(fx.get("kind") or "").lower()
+        st = max(0.0, float(fx.get("time", 0.0)))
+        fdur = max(0.12, min(1.5, float(fx.get("duration", 0.35))))
+        en = min(final_dur, st + fdur)
+        next_v = f"[vfx{fx_i}]"
+        if kind == "flash":
+            filter_parts.append(f"{cur_v}eq=brightness=0.48:contrast=1.2:enable='between(t,{st:.3f},{en:.3f})'{next_v}")
+        elif kind == "glitch":
+            filter_parts.append(f"{cur_v}format=rgba,rgbashift=rh=14:bh=-14:gv=4:enable='between(t,{st:.3f},{en:.3f})',format=yuv420p{next_v}")
+        elif kind == "burn":
+            filter_parts.append(
+                f"{cur_v}colorbalance=rh=0.45:rm=0.35:bh=-0.35:enable='between(t,{st:.3f},{en:.3f})',"
+                f"eq=brightness=0.16:saturation=1.45:enable='between(t,{st:.3f},{en:.3f})'{next_v}"
+            )
+        elif kind == "shake":
+            sw = (int(base_w * 1.08) // 2) * 2
+            sh = (int(base_h * 1.08) // 2) * 2
+            dx = max(4, (sw - base_w) // 2 - 2)
+            dy = max(4, (sh - base_h) // 2 - 2)
+            filter_parts.append(
+                f"{cur_v}scale={sw}:{sh},"
+                f"crop={base_w}:{base_h}:"
+                f"x='(in_w-out_w)/2+if(between(t,{st:.3f},{en:.3f}),{dx}*sin(t*58),0)':"
+                f"y='(in_h-out_h)/2+if(between(t,{st:.3f},{en:.3f}),{dy}*cos(t*52),0)'{next_v}"
+            )
+        elif kind == "zoom":
+            zw = (int(base_w * 1.14) // 2) * 2
+            zh = (int(base_h * 1.14) // 2) * 2
+            filter_parts.append(f"{cur_v}split[vz_a{fx_i}][vz_b{fx_i}]")
+            filter_parts.append(f"[vz_b{fx_i}]scale={zw}:{zh},crop={base_w}:{base_h}[vz_z{fx_i}]")
+            filter_parts.append(f"[vz_a{fx_i}][vz_z{fx_i}]overlay=0:0:enable='between(t,{st:.3f},{en:.3f})'{next_v}")
+        else:
+            continue
+        cur_v = next_v
+
+    # Kinetic Titles & REC Timecode Overlay (Track T1)
+    valid_titles = [
+        t for t in (title_items or [])
+        if isinstance(t, dict) and float(t.get("start", 0.0)) < final_dur
+    ][:8]
+    if valid_titles:
+        font_path = _find_ffmpeg_font()
+        font_opt = f"fontfile='{_esc_ff_path(font_path)}':" if font_path else ""
+        t_dir = work_dir or out_mp4.parent
+        t_dir.mkdir(parents=True, exist_ok=True)
+        for ti, tit in enumerate(valid_titles):
+            style = str(tit.get("style") or "editorial")
+            pos = str(tit.get("pos") or "bottom")
+            color_key = str(tit.get("color") or "white")
+            col_hex = {"white": "0xF5F5F7", "gold": "0xF5D08A", "crimson": "0xFF5A6E", "dark": "0x111218"}.get(color_key, "0xF5F5F7")
+            st = max(0.0, float(tit.get("start", 0.0)))
+            tdur = max(0.3, float(tit.get("duration", final_dur)))
+            en = min(final_dur, st + tdur)
+            size_pct = max(2.2, min(11.0, float(tit.get("size", 5.2))))
+            fsize = max(16, int(round(base_h * (size_pct / 100.0))))
+
+            if pos == "top":
+                x_e, y_e = "(w-text_w)/2", "h*0.10"
+            elif pos == "center":
+                x_e, y_e = "(w-text_w)/2", "(h-text_h)/2"
+            elif pos == "corner_tl":
+                x_e, y_e = "w*0.045", "h*0.055"
+            elif pos == "corner_tr":
+                x_e, y_e = "w-text_w-w*0.045", "h*0.055"
+            else:
+                x_e, y_e = "(w-text_w)/2", "h-text_h-h*0.10"
+
+            next_v = f"[vtit{ti}]"
+            if style == "rec_tc":
+                rec_size = max(14, int(round(base_h * 0.032)))
+                rec_x = "w*0.04" if pos != "corner_tr" else "w-text_w-w*0.04"
+                rec_y = "h*0.05"
+                filter_parts.append(
+                    f"{cur_v}drawtext={font_opt}text='REC  %{{pts\\:hms}}  24FPS  4K':"
+                    f"fontsize={rec_size}:fontcolor=0xF5F5F7@0.92:x={rec_x}:y={rec_y}:"
+                    f"box=1:boxcolor=black@0.48:boxborderw=8:enable='between(t,{st:.3f},{en:.3f})'{next_v}"
+                )
+            else:
+                raw_txt = str(tit.get("text") or "").strip()[:140]
+                if not raw_txt:
+                    continue
+                if style == "cinema_wide":
+                    raw_txt = "  ".join(list(raw_txt.upper()))
+                txt_file = t_dir / f"title_{ti}_{os.urandom(4).hex()}.txt"
+                txt_file.write_text(raw_txt, encoding="utf-8")
+                box_expr = "box=1:boxcolor=black@0.62:boxborderw=14:" if style == "kinetic_pill" else ""
+                if style == "minimal_tag":
+                    fsize = max(14, int(round(fsize * 0.65)))
+                filter_parts.append(
+                    f"{cur_v}drawtext={font_opt}textfile='{_esc_ff_path(txt_file)}':"
+                    f"fontsize={fsize}:fontcolor={col_hex}:x={x_e}:y={y_e}:"
+                    f"{box_expr}shadowcolor=black@0.55:shadowx=0:shadowy=3:"
+                    f"enable='between(t,{st:.3f},{en:.3f})'{next_v}"
+                )
+            cur_v = next_v
+
+    # Brand PNG Watermark Overlay
+    if wm_idx is not None:
+        wcfg = watermark_cfg or {}
+        w_corner = str(wcfg.get("corner") or "tr")
+        w_scale = max(0.06, min(0.35, float(wcfg.get("scale", 0.14))))
+        w_op = max(0.10, min(1.0, float(wcfg.get("opacity", 0.80))))
+        wm_w = max(32, int(round(base_w * w_scale)) // 2 * 2)
+        pos_map = {
+            "tl": ("24", "24"),
+            "tr": ("W-w-24", "24"),
+            "bl": ("24", "H-h-24"),
+            "br": ("W-w-24", "H-h-24"),
+        }
+        wx, wy = pos_map.get(w_corner, ("W-w-24", "24"))
+        filter_parts.append(f"[{wm_idx}:v]scale={wm_w}:-1,format=rgba,colorchannelmixer=aa={w_op:.2f}[wm_rgba]")
+        filter_parts.append(f"{cur_v}[wm_rgba]overlay=x={wx}:y={wy}[vwm]")
+        cur_v = "[vwm]"
 
     filter_parts.append(f"{cur_v}format=yuv420p[vout]")
 
@@ -1700,8 +1955,37 @@ def _fmt_ts(sec: float) -> str:
     return f"{s // 60:02d}:{s % 60:02d}"
 
 
+def _expand_inline_camera_tags(prompt: str) -> str:
+    """Expands inline [Камера: Dolly In 0-3с] or @Cam(Dolly In) markers inside user script into AI-native English."""
+    if not prompt:
+        return prompt
+    alias_map = {
+        "dolly in": "dolly_in", "dolly_in": "dolly_in", "наезд": "dolly_in",
+        "dolly out": "dolly_out", "dolly_out": "dolly_out", "отъезд": "dolly_out",
+        "orbit 360": "orbit_360", "orbit_360": "orbit_360", "облёт": "orbit_360",
+        "fpv drone": "fpv_drone", "fpv_drone": "fpv_drone", "дрон": "fpv_drone",
+        "crash zoom": "crash_zoom", "crash_zoom": "crash_zoom", "зум": "crash_zoom",
+        "crane up": "crane_up", "crane_up": "crane_up", "кран": "crane_up",
+        "handheld": "handheld", "ручная": "handheld",
+        "bullet time": "bullet_time", "bullet_time": "bullet_time",
+        "side track": "tracking_side", "tracking_side": "tracking_side", "проезд": "tracking_side",
+    }
+
+    def repl(match: re.Match) -> str:
+        inner = (match.group(1) or "").strip()
+        low = inner.lower()
+        for k, code in alias_map.items():
+            if k in low:
+                return f"({CAMERA_PRESETS[code]})"
+        return f"(Camera direction: {inner})"
+
+    out = re.sub(r"\[(?:Камера|Camera|Cam)\s*:\s*([^\]]+)\]", repl, prompt, flags=re.IGNORECASE)
+    out = re.sub(r"@Cam\(\s*([^)]+)\s*\)", repl, out, flags=re.IGNORECASE)
+    return out
+
+
 def compose_prompt_with_camera(prompt: str, camera: str, camera_cues_raw: str = "[]") -> str:
-    p = (prompt or "").strip()
+    p = _expand_inline_camera_tags((prompt or "").strip())
     valid_cues: list[dict] = []
     lens_code = ""
     pace_code = ""
@@ -2457,7 +2741,7 @@ def is_allowed(user_id: int) -> bool:
 
 def main_menu_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="Открыть Lilmonako Studio 6.0", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=60")),
+        InlineKeyboardButton(text="Открыть Lilmonako Studio 7.0", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=70")),
     ]])
 
 
@@ -2516,7 +2800,7 @@ async def on_web_app_data(message: Message):
 async def setup_menu(bot: Bot) -> None:
     try:
         await bot.set_chat_menu_button(
-            menu_button=MenuButtonWebApp(text="Студия", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=60"))
+            menu_button=MenuButtonWebApp(text="Студия", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=70"))
         )
     except Exception as exc:
         print("menu button setup failed:", exc)
@@ -2578,16 +2862,19 @@ async def lifespan(app: FastAPI):
             with suppress(asyncio.CancelledError):
                 await t
         if polling_task is not None:
-            await dp.stop_polling()
-            with suppress(asyncio.CancelledError):
+            with suppress(Exception):
+                await dp.stop_polling()
+            polling_task.cancel()
+            with suppress(Exception):
                 await polling_task
         if bot_instance is not None:
-            await bot_instance.session.close()
+            with suppress(Exception):
+                await bot_instance.session.close()
 
 
 # ---------------------------------------------------------------- FastAPI
 
-app = FastAPI(title="Lilmonako Studio Pro 6.0", lifespan=lifespan)
+app = FastAPI(title="Lilmonako Studio Pro 7.0", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -2607,7 +2894,7 @@ async def health():
     gem_ok = bool(get_gemini_key())
     return {
         "ok": True,
-        "version": "6.0",
+        "version": "7.0",
         "happywan": bool(DASHSCOPE_API_KEY and WORKSPACE_ID),
         "kling": fal_ok,
         "seedance": fal_ok,
@@ -2918,6 +3205,67 @@ async def stream_sfx_audio(sfx_id: str, uid: int = Query(...), token: str = Quer
         raise HTTPException(404, "Файл звука не найден")
     mt = "audio/wav" if p.suffix.lower() == ".wav" else "audio/mpeg"
     return FileResponse(p, media_type=mt)
+
+
+# ---------------------------------------------------------------- API: Пользовательские .cube 3D LUT
+
+@app.get("/api/luts")
+async def list_user_luts(user: dict = Depends(current_user)):
+    uid = int(user["id"])
+    with db() as c:
+        rows = c.execute(
+            "SELECT id, title, preview_css, created_at FROM user_luts WHERE user_id=? ORDER BY created_at DESC LIMIT 40",
+            (uid,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+@app.post("/api/luts/upload", status_code=201)
+async def upload_cube_lut(
+    user: dict = Depends(current_user),
+    title: str = Form(""),
+    cube: UploadFile = File(...),
+):
+    uid = int(user["id"])
+    fname = cube.filename or "custom.cube"
+    if not fname.lower().endswith(".cube"):
+        raise HTTPException(400, "Загрузи файл в формате .cube (3D LUT)")
+    data = await cube.read(12 * 1024 * 1024 + 1)
+    if not data or len(data) > 12 * 1024 * 1024:
+        raise HTTPException(400, "Файл .cube пуст или больше 12 МБ")
+
+    lut_id = "cube_" + os.urandom(8).hex()
+    u_dir = LUT_DIR / str(uid)
+    u_dir.mkdir(parents=True, exist_ok=True)
+    dest = u_dir / f"{lut_id}.cube"
+    dest.write_bytes(data)
+
+    try:
+        parsed_title, preview_css = await asyncio.to_thread(parse_cube_lut_preview, dest)
+    except Exception as exc:
+        dest.unlink(missing_ok=True)
+        raise HTTPException(400, str(exc))
+
+    final_title = (title.strip() or parsed_title or Path(fname).stem)[:60]
+    now = int(time.time())
+    with db() as c:
+        c.execute(
+            "INSERT INTO user_luts(id,user_id,title,filename,preview_css,created_at) VALUES(?,?,?,?,?,?)",
+            (lut_id, uid, final_title, dest.name, preview_css, now),
+        )
+    return {"id": lut_id, "title": final_title, "preview_css": preview_css, "created_at": now}
+
+
+@app.delete("/api/luts/{lut_id}")
+async def delete_cube_lut(lut_id: str, user: dict = Depends(current_user)):
+    uid = int(user["id"])
+    with db() as c:
+        row = c.execute("SELECT filename FROM user_luts WHERE id=? AND user_id=?", (lut_id, uid)).fetchone()
+        if not row:
+            raise HTTPException(404, "LUT не найден")
+        c.execute("DELETE FROM user_luts WHERE id=? AND user_id=?", (lut_id, uid))
+    (LUT_DIR / str(uid) / row["filename"]).unlink(missing_ok=True)
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------- API: Saved Prompt Vault
@@ -3353,8 +3701,12 @@ async def editor_render(
     sfx_tracks: str = Form("[]"),
     overlay_tracks: str = Form("[]"),
     audio_tracks: str = Form("[]"),
+    title_tracks: str = Form("[]"),
+    fx_tracks: str = Form("[]"),
+    watermark_cfg: str = Form("{}"),
     video: UploadFile | None = File(default=None),
     audio: UploadFile | None = File(default=None),
+    watermark: UploadFile | None = File(default=None),
     overlay_videos: list[UploadFile] = File(default=[]),
     extra_audios: list[UploadFile] = File(default=[]),
 ):
@@ -3507,6 +3859,44 @@ async def editor_render(
         except Exception:
             audio_resolved = []
 
+        # Resolve optional .cube 3D LUT, titles, FX hits & brand PNG watermark
+        cube_lut_path = resolve_user_lut_path(uid, lut)
+        parsed_titles: list[dict] = []
+        try:
+            rt = json.loads(title_tracks or "[]")
+            if isinstance(rt, list):
+                parsed_titles = [t for t in rt[:8] if isinstance(t, dict)]
+        except Exception:
+            parsed_titles = []
+
+        parsed_fx: list[dict] = []
+        try:
+            rf = json.loads(fx_tracks or "[]")
+            if isinstance(rf, list):
+                parsed_fx = [f for f in rf[:12] if isinstance(f, dict)]
+        except Exception:
+            parsed_fx = []
+
+        parsed_wm_cfg: dict = {}
+        try:
+            rw = json.loads(watermark_cfg or "{}")
+            if isinstance(rw, dict):
+                parsed_wm_cfg = rw
+        except Exception:
+            parsed_wm_cfg = {}
+
+        tmp_wm: Path | None = None
+        if watermark and (watermark.filename or watermark.size):
+            wdata = await watermark.read(10 * 1024 * 1024 + 1)
+            if wdata and len(wdata) <= 10 * 1024 * 1024:
+                tmp_dir.mkdir(parents=True, exist_ok=True)
+                wsfx = resolve_upload_suffix(watermark, "image") or ".png"
+                tmp_wm = tmp_dir / f"watermark{wsfx}"
+                tmp_wm.write_bytes(wdata)
+
+        if parsed_titles:
+            tmp_dir.mkdir(parents=True, exist_ok=True)
+
         final_dur = await asyncio.to_thread(
             _render_edited_video_sync,
             src_path, out_file,
@@ -3515,6 +3905,7 @@ async def editor_render(
             brightness, contrast, saturation, warmth, tint, shadows, highlights, vignette, grain,
             video_volume, tmp_audio, audio_offset, music_delay, audio_volume, bool(audio_fade),
             sfx_resolved, overlay_resolved, audio_resolved,
+            cube_lut_path, parsed_titles, parsed_fx, tmp_wm, parsed_wm_cfg, tmp_dir,
         )
     except HTTPException:
         out_file.unlink(missing_ok=True)
