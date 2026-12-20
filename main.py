@@ -5,7 +5,9 @@ import hmac
 import json
 import os
 import secrets
+import shutil
 import sqlite3
+import subprocess
 import time
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -55,7 +57,7 @@ WORKSPACE_ID = os.getenv("ALIBABA_WORKSPACE_ID", "").strip()
 REGION = os.getenv("ALIBABA_REGION", "ap-southeast-1").strip()
 MODEL = os.getenv("HAPPYWAN_MODEL", "happywan-prime").strip()
 
-# fal.ai (SeedVR2 upscale + Nano Banana fallback/provider)
+# fal.ai (SeedVR2 upscale + Nano Banana + Kling 3.0 Pro + ByteDance Seedance 2.0)
 FAL_KEY = os.getenv("FAL_KEY", "").strip()
 FAL_QUEUE = "https://queue.fal.run"
 FAL_MODEL = "fal-ai/seedvr/upscale/video"
@@ -64,6 +66,16 @@ FAL_NANO_MODELS = {
     "standard": "fal-ai/nano-banana",
     "pro": "fal-ai/nano-banana-pro",
 }
+
+KLING_T2V_MODEL = os.getenv("KLING_T2V_MODEL", "fal-ai/kling-video/v3/pro/text-to-video").strip()
+KLING_I2V_MODEL = os.getenv("KLING_I2V_MODEL", "fal-ai/kling-video/v3/pro/image-to-video").strip()
+KLING_FALLBACK_T2V = "fal-ai/kling-video/v2.6/pro/text-to-video"
+KLING_FALLBACK_I2V = "fal-ai/kling-video/v2.6/pro/image-to-video"
+
+SEEDANCE_T2V_MODEL = os.getenv("SEEDANCE_T2V_MODEL", "bytedance/seedance-2.0/text-to-video").strip()
+SEEDANCE_I2V_MODEL = os.getenv("SEEDANCE_I2V_MODEL", "bytedance/seedance-2.0/image-to-video").strip()
+SEEDANCE_FALLBACK_T2V = "fal-ai/bytedance/seedance/v1.5/pro/text-to-video"
+SEEDANCE_FALLBACK_I2V = "fal-ai/bytedance/seedance/v1.5/pro/image-to-video"
 
 # Google Gemini (Nano Banana + AI Director)
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
@@ -93,9 +105,8 @@ MEDIA_SECRET = (
 
 SESSION_COOKIE = "lilmonako_session"
 WEB_SESSION_DAYS = int(os.getenv("WEB_SESSION_DAYS", "30"))
-WEB_LOGIN_TTL = 10 * 60  # 10 минут для одноразовой ссылки / кода
+WEB_LOGIN_TTL = 10 * 60
 
-# Опционально для локальной разработки (в продакшене оставлять пустым)
 DEV_BYPASS_USER_ID = os.getenv("DEV_BYPASS_USER_ID", "").strip()
 
 MAX_FILE_BYTES = int(os.getenv("MAX_FILE_BYTES", str(30 * 1024 * 1024)))
@@ -107,14 +118,16 @@ MIN_DURATION = 2
 MAX_DURATION = 45
 MAX_PROMPT_CHARS = int(os.getenv("MAX_PROMPT_CHARS", "20000"))
 
-POLL_SECONDS = 15
+POLL_SECONDS = 12
 POLL_ATTEMPTS = 240
+FAL_VIDEO_POLL_SECONDS = 5
+FAL_VIDEO_POLL_ATTEMPTS = 220
 
 # апскейл
 UPSCALE_POLL_SECONDS = 10
 UPSCALE_POLL_ATTEMPTS = 180
 UPSCALE_TARGETS = {"1080p": "1080p", "1440p": "1440p", "2160p": "2160p"}
-UPSCALE_MP_PRICE = 0.001          # $ за мегапиксель (SeedVR2)
+UPSCALE_MP_PRICE = 0.001
 UPSCALE_DEFAULT_FPS = 24
 
 # Nano Banana
@@ -122,10 +135,7 @@ NANO_ASPECT_RATIOS = [
     "auto", "16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "4:5", "21:9"
 ]
 NANO_RESOLUTIONS = ["1K", "2K", "4K"]
-NANO_PRICES = {
-    "standard": 0.04,
-    "pro": 0.14,
-}
+NANO_PRICES = {"standard": 0.04, "pro": 0.14}
 NANO_FAL_POLL_SECONDS = 3
 NANO_FAL_POLL_ATTEMPTS = 90
 
@@ -133,10 +143,59 @@ CLEANUP_AGE_DAYS = int(os.getenv("CLEANUP_AGE_DAYS", "7"))
 CLEANUP_INTERVAL_SECONDS = 3600
 
 RESOLUTIONS = ["480P", "720P", "1080P"]
-PRICE_PER_SECOND = {"480P": 0.068, "720P": 0.14, "1080P": 0.28}
+VIDEO_RATIOS = ["adaptive", "9:16", "16:9", "1:1", "3:4", "4:3", "21:9"]
+VIDEO_ENGINES = {
+    "happywan": {
+        "name": "HappyWan Prime",
+        "min_duration": 2,
+        "max_duration": 45,
+        "default_duration": 5,
+        "prices": {"480P": 0.068, "720P": 0.14, "1080P": 0.28},
+        "supports_audio_ref": True,
+        "supports_end_frame": False,
+    },
+    "kling": {
+        "name": "Kling 3.0 Pro",
+        "min_duration": 3,
+        "max_duration": 15,
+        "default_duration": 5,
+        "prices": {"480P": 0.12, "720P": 0.14, "1080P": 0.16},
+        "supports_audio_ref": False,
+        "supports_end_frame": True,
+    },
+    "seedance": {
+        "name": "Seedance 2.0",
+        "min_duration": 4,
+        "max_duration": 12,
+        "default_duration": 5,
+        "prices": {"480P": 0.06, "720P": 0.10, "1080P": 0.18},
+        "supports_audio_ref": False,
+        "supports_end_frame": True,
+    },
+}
+PRICE_PER_SECOND = VIDEO_ENGINES["happywan"]["prices"]
+
+# Конструктор камеры (Higgsfield-style presets)
+CAMERA_PRESETS = {
+    "": "",
+    "dolly_in": "Camera motion: slow, steady cinematic dolly-in toward the subject with shallow depth of field.",
+    "orbit_360": "Camera motion: smooth 360-degree orbital arc tracking smoothly around the subject.",
+    "fpv_drone": "Camera motion: dynamic high-speed FPV cinema drone fly-through with banking turns and strong depth parallax.",
+    "crash_zoom": "Camera motion: sudden dramatic cinema crash-zoom snapping tightly onto the focal subject.",
+    "crane_up": "Camera motion: sweeping jib crane rise upward revealing the grand scale of the environment.",
+    "handheld": "Camera motion: intimate naturalistic handheld 35mm documentary camera with subtle organic micro-motion.",
+    "bullet_time": "Camera motion: ultra-slow-motion bullet-time arc gliding through frozen mid-air motion and particles.",
+    "tracking_side": "Camera motion: crisp lateral Steadicam tracking shot moving smoothly parallel to the subject.",
+}
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"}
-AUDIO_EXT = {".mp3", ".wav"}
+AUDIO_EXT = {
+    ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".oga", ".opus",
+    ".flac", ".wma", ".aiff", ".aif", ".webm", ".mp4", ".mov", ".amr",
+}
+HAPPYWAN_NATIVE_AUDIO = {".mp3", ".wav"}
+MAX_AUDIO_SECONDS = 45
+MAX_NATIVE_AUDIO_BYTES = 10 * 1024 * 1024
 
 API_ROOT = f"https://{WORKSPACE_ID}.{REGION}.maas.aliyuncs.com/api/v1"
 CREATE_URL = API_ROOT + "/services/aigc/video-generation/video-synthesis"
@@ -172,6 +231,9 @@ def init_db() -> None:
                 prompt TEXT NOT NULL,
                 duration INTEGER NOT NULL,
                 resolution TEXT NOT NULL,
+                ratio TEXT NOT NULL DEFAULT 'adaptive',
+                engine TEXT NOT NULL DEFAULT 'happywan',
+                camera TEXT NOT NULL DEFAULT '',
                 audio INTEGER NOT NULL,
                 status TEXT NOT NULL,
                 provider_task_id TEXT,
@@ -256,6 +318,12 @@ def init_db() -> None:
             c.execute("ALTER TABLE jobs ADD COLUMN price_usd REAL NOT NULL DEFAULT 0")
         if "favorite" not in cols:
             c.execute("ALTER TABLE jobs ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0")
+        if "ratio" not in cols:
+            c.execute("ALTER TABLE jobs ADD COLUMN ratio TEXT NOT NULL DEFAULT 'adaptive'")
+        if "engine" not in cols:
+            c.execute("ALTER TABLE jobs ADD COLUMN engine TEXT NOT NULL DEFAULT 'happywan'")
+        if "camera" not in cols:
+            c.execute("ALTER TABLE jobs ADD COLUMN camera TEXT NOT NULL DEFAULT ''")
 
 
 def fail_job(job_id: str, error: str) -> None:
@@ -282,7 +350,7 @@ def fail_image(image_id: str, error: str) -> None:
         )
 
 
-# ---------------------------------------------------------------- аутентификация (Telegram Mini App + Desktop Web Session)
+# ---------------------------------------------------------------- аутентификация
 
 def verify_init_data(raw: str) -> dict:
     try:
@@ -400,7 +468,7 @@ def current_user(
     return user
 
 
-# ---------------------------------------------------------------- подписанные ссылки
+# ---------------------------------------------------------------- подписанные ссылки и медиа
 
 def sign_media(prefix: str, item_id: str, user_id: int, ttl: int = 12 * 3600) -> str:
     expires = int(time.time()) + ttl
@@ -457,10 +525,24 @@ def mime_to_ext(mime: str) -> str:
         return ".gif"
     if "bmp" in m:
         return ".bmp"
-    if "wav" in m:
+    if "wav" in m or "wave" in m:
         return ".wav"
     if "mpeg" in m or "mp3" in m:
         return ".mp3"
+    if "m4a" in m or "mp4" in m:
+        return ".m4a"
+    if "aac" in m:
+        return ".aac"
+    if "ogg" in m or "opus" in m:
+        return ".ogg"
+    if "flac" in m:
+        return ".flac"
+    if "webm" in m:
+        return ".webm"
+    if "aiff" in m:
+        return ".aiff"
+    if "amr" in m:
+        return ".amr"
     return ".jpg"
 
 
@@ -473,6 +555,208 @@ def resolve_upload_suffix(upload: UploadFile, kind: str) -> str:
     if inferred in allowed:
         return inferred
     return suffix
+
+
+def probe_media_duration(path: Path) -> float | None:
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        return None
+    try:
+        res = subprocess.run(
+            [
+                ffprobe, "-v", "error",
+                "-show_entries", "format=duration",
+                "-of", "default=noprint_wrappers=1:nokey=1",
+                str(path),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            return float(res.stdout.strip())
+    except Exception:
+        pass
+    return None
+
+
+def probe_audio_duration(path: Path) -> float | None:
+    return probe_media_duration(path)
+
+
+def _convert_audio_sync(src: Path, out_mp3: Path, max_sec: int = MAX_AUDIO_SECONDS) -> Path:
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        if src.suffix.lower() in HAPPYWAN_NATIVE_AUDIO:
+            return src
+        raise RuntimeError(f"Формат {src.suffix} требует ffmpeg на сервере для конвертации в MP3")
+
+    cmd = [
+        ffmpeg, "-y", "-v", "error",
+        "-i", str(src),
+        "-vn",
+        "-t", str(max_sec),
+        "-ac", "2",
+        "-ar", "44100",
+        "-b:a", "192k",
+        "-f", "mp3",
+        str(out_mp3),
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    if res.returncode != 0 or not out_mp3.is_file() or out_mp3.stat().st_size == 0:
+        err = (res.stderr or "").strip()[:260]
+        raise RuntimeError(f"Не удалось обработать аудиофайл: {err or 'ffmpeg error'}")
+    return out_mp3
+
+
+async def normalize_audio_for_happywan(src: Path) -> Path:
+    suffix = src.suffix.lower()
+    size = src.stat().st_size
+    dur = await asyncio.to_thread(probe_audio_duration, src)
+
+    needs_convert = (
+        suffix not in HAPPYWAN_NATIVE_AUDIO
+        or size > MAX_NATIVE_AUDIO_BYTES
+        or (dur is not None and dur > MAX_AUDIO_SECONDS)
+    )
+    if not needs_convert:
+        return src
+
+    out_mp3 = src.with_name(src.stem + "_hw.mp3")
+    result = await asyncio.to_thread(_convert_audio_sync, src, out_mp3, MAX_AUDIO_SECONDS)
+    if result != src:
+        src.unlink(missing_ok=True)
+    return result
+
+
+def _extract_last_frame_sync(video_path: Path, out_png: Path) -> None:
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg не найден на сервере")
+
+    # Сначала пробуем вытянуть кадр за 0.15с до конца, при ошибке — первый кадр
+    for cmd in (
+        [ffmpeg, "-y", "-v", "error", "-sseof", "-0.15", "-i", str(video_path), "-update", "1", "-frames:v", "1", str(out_png)],
+        [ffmpeg, "-y", "-v", "error", "-i", str(video_path), "-frames:v", "1", str(out_png)],
+    ):
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        if res.returncode == 0 and out_png.is_file() and out_png.stat().st_size > 0:
+            return
+    raise RuntimeError("Не удалось извлечь последний кадр из видео")
+
+
+def _has_audio_stream(path: Path) -> bool:
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        return False
+    try:
+        res = subprocess.run(
+            [
+                ffprobe, "-v", "error",
+                "-select_streams", "a:0",
+                "-show_entries", "stream=codec_type",
+                "-of", "default=noprint_wrappers=1:nokey=1",
+                str(path),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        return res.returncode == 0 and "audio" in (res.stdout or "")
+    except Exception:
+        return False
+
+
+def _stitch_videos_sync(
+    clip_paths: list[Path],
+    out_mp4: Path,
+    audio_path: Path | None,
+    width: int,
+    height: int,
+) -> float:
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg не найден на сервере")
+
+    work_dir = out_mp4.parent / f"_stitch_{out_mp4.stem}"
+    work_dir.mkdir(parents=True, exist_ok=True)
+    norm_files: list[Path] = []
+    try:
+        vf = (
+            f"scale={width}:{height}:force_original_aspect_ratio=increase,"
+            f"crop={width}:{height},fps=24,format=yuv420p"
+        )
+        for idx, clip in enumerate(clip_paths):
+            norm = work_dir / f"part_{idx:02d}.mp4"
+            has_aud = _has_audio_stream(clip) and audio_path is None
+            cmd = [ffmpeg, "-y", "-v", "error", "-i", str(clip)]
+            if not has_aud:
+                cmd += ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"]
+            cmd += [
+                "-vf", vf,
+                "-c:v", "libx264", "-preset", "fast", "-crf", "20",
+                "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
+            ]
+            if not has_aud:
+                cmd += ["-map", "0:v:0", "-map", "1:a:0", "-shortest"]
+            else:
+                cmd += ["-map", "0:v:0", "-map", "0:a:0"]
+            cmd += ["-movflags", "+faststart", str(norm)]
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
+            if res.returncode != 0 or not norm.is_file():
+                raise RuntimeError(f"Ошибка подготовки клипа #{idx + 1}: {(res.stderr or '')[:220]}")
+            norm_files.append(norm)
+
+        list_txt = work_dir / "concat.txt"
+        list_txt.write_text(
+            "\n".join(f"file '{p.resolve().as_posix()}'" for p in norm_files) + "\n",
+            encoding="utf-8",
+        )
+        merged = work_dir / "merged.mp4" if audio_path else out_mp4
+        res = subprocess.run(
+            [
+                ffmpeg, "-y", "-v", "error",
+                "-f", "concat", "-safe", "0",
+                "-i", str(list_txt),
+                "-c", "copy",
+                "-movflags", "+faststart",
+                str(merged),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=240,
+        )
+        if res.returncode != 0 or not merged.is_file():
+            raise RuntimeError(f"Ошибка склейки: {(res.stderr or '')[:220]}")
+
+        total_dur = probe_media_duration(merged) or 5.0
+
+        if audio_path and audio_path.is_file():
+            fade_start = max(0.0, total_dur - 1.2)
+            af = f"afade=t=out:st={fade_start:.2f}:d=1.2" if total_dur > 2.0 else "anull"
+            res2 = subprocess.run(
+                [
+                    ffmpeg, "-y", "-v", "error",
+                    "-i", str(merged),
+                    "-i", str(audio_path),
+                    "-map", "0:v:0", "-map", "1:a:0",
+                    "-c:v", "copy",
+                    "-c:a", "aac", "-b:a", "192k",
+                    "-af", af,
+                    "-shortest",
+                    "-movflags", "+faststart",
+                    str(out_mp4),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=240,
+            )
+            if res2.returncode != 0 or not out_mp4.is_file():
+                raise RuntimeError(f"Ошибка наложения музыки: {(res2.stderr or '')[:220]}")
+
+        return probe_media_duration(out_mp4) or total_dur
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
 
 
 # ---------------------------------------------------------------- уведомления Telegram
@@ -488,7 +772,7 @@ async def notify_video(chat_id: int, video_file: Path, caption: str) -> None:
         await bot_instance.send_video(
             chat_id=chat_id,
             video=BufferedInputFile(video_file.read_bytes(), filename=video_file.name),
-            caption=caption,
+            caption=caption[:1000],
         )
     except Exception as exc:
         print("telegram send_video failed:", exc)
@@ -548,35 +832,254 @@ async def fal_upload_file(client: httpx.AsyncClient, path: Path, content_type: s
     return file_url
 
 
-# ---------------------------------------------------------------- генерация видео (Alibaba HappyWan)
+async def fal_submit_and_poll(
+    client: httpx.AsyncClient,
+    endpoints: list[str],
+    payload: dict,
+    poll_seconds: int = FAL_VIDEO_POLL_SECONDS,
+    poll_attempts: int = FAL_VIDEO_POLL_ATTEMPTS,
+) -> dict:
+    sent = None
+    last_err = ""
+    for ep in endpoints:
+        pr = await client.post(
+            f"{FAL_QUEUE}/{ep}",
+            headers={**fal_auth(), "Content-Type": "application/json"},
+            json=payload,
+            timeout=120,
+        )
+        if pr.status_code in (404, 422) and len(endpoints) > 1 and ep != endpoints[-1]:
+            last_err = f"fal {ep} ({pr.status_code}): {pr.text[:250]}"
+            continue
+        if pr.status_code >= 400:
+            raise RuntimeError(f"fal {ep} ({pr.status_code}): {pr.text[:400]}")
+        sent = pr.json()
+        break
 
-def load_media_b64(job_id: str) -> list[dict]:
-    media = []
+    if not sent:
+        raise RuntimeError(last_err or "fal: не удалось запустить модель")
+
+    status_url = sent.get("status_url")
+    response_url = sent.get("response_url")
+    if not status_url or not response_url:
+        raise RuntimeError(f"fal: неожиданный ответ {sent}")
+
+    completed = False
+    for _ in range(poll_attempts):
+        await asyncio.sleep(poll_seconds)
+        st = await client.get(status_url, headers=fal_auth())
+        if st.status_code >= 400:
+            raise RuntimeError(f"fal poll {st.status_code}: {st.text[:300]}")
+        st_val = st.json().get("status")
+        if st_val == "COMPLETED":
+            completed = True
+            break
+        if st_val in ("FAILED", "CANCELLED"):
+            raise RuntimeError(f"fal status: {st_val}")
+
+    if not completed:
+        raise RuntimeError("fal: истекло время ожидания генерации")
+
+    rr = await client.get(response_url, headers=fal_auth())
+    if rr.status_code >= 400:
+        raise RuntimeError(f"fal result {rr.status_code}: {rr.text[:300]}")
+    return rr.json()
+
+
+# ---------------------------------------------------------------- генерация видео (HappyWan + Kling 3.0 + Seedance 2.0)
+
+def compose_prompt_with_camera(prompt: str, camera: str) -> str:
+    cam_text = CAMERA_PRESETS.get(camera or "", "")
+    p = (prompt or "").strip()
+    if cam_text and p:
+        return f"{p}\n\n{cam_text}"
+    return p or cam_text
+
+
+def load_job_media_paths(job_id: str) -> tuple[list[Path], Path | None, list[Path]]:
+    images: list[Path] = []
+    end_image: Path | None = None
+    audios: list[Path] = []
     with db() as c:
         rows = c.execute(
             "SELECT path, kind FROM media WHERE job_id=? ORDER BY id", (job_id,)
         ).fetchall()
-
     for m in rows:
-        path = Path(m["path"])
-        if not path.is_file():
+        p = Path(m["path"])
+        if not p.is_file():
             continue
-        encoded = base64.b64encode(path.read_bytes()).decode()
-        suffix = path.suffix.lower()
-
-        if m["kind"] == "image":
-            mime = guess_image_mime(path)
-            media.append({
-                "type": "reference_image",
-                "url": f"data:{mime};base64,{encoded}",
-            })
+        if m["kind"] == "end_image":
+            end_image = p
+        elif m["kind"] == "image":
+            images.append(p)
         else:
-            mime = "audio/wav" if suffix == ".wav" else "audio/mpeg"
-            media.append({
-                "type": "reference_audio",
-                "url": f"data:{mime};base64,{encoded}",
-            })
+            audios.append(p)
+    return images, end_image, audios
+
+
+def load_media_b64(job_id: str) -> list[dict]:
+    images, end_img, audios = load_job_media_paths(job_id)
+    media: list[dict] = []
+    for path in images + ([end_img] if end_img else []):
+        encoded = base64.b64encode(path.read_bytes()).decode()
+        media.append({
+            "type": "reference_image",
+            "url": f"data:{guess_image_mime(path)};base64,{encoded}",
+        })
+    for path in audios:
+        encoded = base64.b64encode(path.read_bytes()).decode()
+        mime = "audio/wav" if path.suffix.lower() == ".wav" else "audio/mpeg"
+        media.append({
+            "type": "reference_audio",
+            "url": f"data:{mime};base64,{encoded}",
+        })
     return media
+
+
+async def run_happywan_job(job: dict) -> bytes:
+    if not DASHSCOPE_API_KEY or not WORKSPACE_ID:
+        raise RuntimeError("Ключ Alibaba Cloud не настроен: DASHSCOPE_API_KEY / ALIBABA_WORKSPACE_ID")
+
+    job_id = job["id"]
+    task_id = job.get("provider_task_id")
+    final_prompt = compose_prompt_with_camera(job["prompt"], job.get("camera", ""))
+
+    async with httpx.AsyncClient(timeout=300) as client:
+        if not task_id:
+            media = load_media_b64(job_id)
+            input_obj: dict = {}
+            if final_prompt:
+                input_obj["prompt"] = final_prompt
+            if media:
+                input_obj["media"] = media
+
+            payload = {
+                "model": MODEL,
+                "input": input_obj,
+                "parameters": {
+                    "reference_task_type": "reference" if media else "auto",
+                    "resolution": job["resolution"],
+                    "ratio": job.get("ratio") or "adaptive",
+                    "duration": job["duration"],
+                    "audio": bool(job["audio"]),
+                },
+            }
+            headers = {
+                "Authorization": f"Bearer {DASHSCOPE_API_KEY}",
+                "X-DashScope-Async": "enable",
+                "Content-Type": "application/json",
+            }
+            r = await client.post(CREATE_URL, headers=headers, json=payload)
+            if r.status_code >= 400:
+                raise RuntimeError(f"Alibaba {r.status_code}: {r.text[:500]}")
+
+            task_id = r.json()["output"]["task_id"]
+            with db() as c:
+                c.execute(
+                    "UPDATE jobs SET provider_task_id=?, updated_at=? WHERE id=?",
+                    (task_id, int(time.time()), job_id),
+                )
+
+        result = None
+        for _ in range(POLL_ATTEMPTS):
+            await asyncio.sleep(POLL_SECONDS)
+            pr = await client.get(
+                f"{API_ROOT}/tasks/{task_id}",
+                headers={"Authorization": f"Bearer {DASHSCOPE_API_KEY}"},
+            )
+            if pr.status_code >= 400:
+                raise RuntimeError(f"Alibaba poll {pr.status_code}: {pr.text[:300]}")
+            result = pr.json()
+            status = (result.get("output") or {}).get("task_status")
+            if status in ("SUCCEEDED", "FAILED", "CANCELED", "UNKNOWN"):
+                break
+
+        output = (result or {}).get("output") or {}
+        if output.get("task_status") != "SUCCEEDED":
+            raise RuntimeError(f"{output.get('task_status')}: {output.get('message') or result}")
+
+        video_url = output.get("video_url")
+        if not video_url:
+            raise RuntimeError("Alibaba не вернул ссылку на видео")
+
+        vr = await client.get(video_url, timeout=600)
+        vr.raise_for_status()
+        return vr.content
+
+
+async def run_kling_job(job: dict) -> bytes:
+    if not FAL_KEY:
+        raise RuntimeError("Для Kling 3.0 нужен FAL_KEY в Railway Variables")
+
+    images, end_img, _ = load_job_media_paths(job["id"])
+    final_prompt = compose_prompt_with_camera(job["prompt"], job.get("camera", ""))
+    dur = str(max(3, min(15, int(job["duration"]))))
+    raw_ratio = job.get("ratio") or "16:9"
+    kling_ratio = raw_ratio if raw_ratio in ("16:9", "9:16", "1:1") else ("9:16" if raw_ratio == "3:4" else "16:9")
+
+    async with httpx.AsyncClient(timeout=600) as client:
+        payload: dict = {
+            "prompt": final_prompt or "Smooth cinematic motion with natural lighting",
+            "duration": dur,
+            "generate_audio": bool(job["audio"]),
+        }
+        if images:
+            start_url = await fal_upload_file(client, images[0], guess_image_mime(images[0]))
+            payload["start_image_url"] = start_url
+            if end_img:
+                payload["end_image_url"] = await fal_upload_file(client, end_img, guess_image_mime(end_img))
+            endpoints = [KLING_I2V_MODEL, KLING_FALLBACK_I2V]
+        else:
+            payload["aspect_ratio"] = kling_ratio
+            endpoints = [KLING_T2V_MODEL, KLING_FALLBACK_T2V]
+
+        res = await fal_submit_and_poll(client, endpoints, payload)
+        out_url = (res.get("video") or {}).get("url")
+        if not out_url:
+            raise RuntimeError(f"Kling не вернул видео: {res}")
+
+        vr = await client.get(out_url, timeout=600)
+        vr.raise_for_status()
+        return vr.content
+
+
+async def run_seedance_job(job: dict) -> bytes:
+    if not FAL_KEY:
+        raise RuntimeError("Для Seedance 2.0 нужен FAL_KEY в Railway Variables")
+
+    images, end_img, _ = load_job_media_paths(job["id"])
+    final_prompt = compose_prompt_with_camera(job["prompt"], job.get("camera", ""))
+    dur = str(max(4, min(12, int(job["duration"]))))
+    res_map = {"480P": "480p", "720P": "720p", "1080P": "1080p"}
+    raw_ratio = job.get("ratio") or "adaptive"
+    sd_ratio = "auto" if raw_ratio == "adaptive" else raw_ratio
+
+    async with httpx.AsyncClient(timeout=600) as client:
+        payload: dict = {
+            "prompt": final_prompt or "Cinematic fluid motion with natural physics",
+            "duration": dur,
+            "resolution": res_map.get(job["resolution"], "720p"),
+            "aspect_ratio": sd_ratio,
+            "generate_audio": bool(job["audio"]),
+        }
+        if images:
+            payload["image_url"] = await fal_upload_file(client, images[0], guess_image_mime(images[0]))
+            if end_img:
+                payload["end_image_url"] = await fal_upload_file(client, end_img, guess_image_mime(end_img))
+            endpoints = [SEEDANCE_I2V_MODEL, SEEDANCE_FALLBACK_I2V]
+        else:
+            if sd_ratio == "auto":
+                payload["aspect_ratio"] = "16:9"
+            endpoints = [SEEDANCE_T2V_MODEL, SEEDANCE_FALLBACK_T2V]
+
+        res = await fal_submit_and_poll(client, endpoints, payload)
+        out_url = (res.get("video") or {}).get("url")
+        if not out_url:
+            raise RuntimeError(f"Seedance не вернул видео: {res}")
+
+        vr = await client.get(out_url, timeout=600)
+        vr.raise_for_status()
+        return vr.content
 
 
 async def process_job(job_id: str) -> None:
@@ -585,10 +1088,7 @@ async def process_job(job_id: str) -> None:
     if not row or row["status"] in ("done", "failed"):
         return
     job = dict(row)
-
-    if not DASHSCOPE_API_KEY or not WORKSPACE_ID:
-        fail_job(job_id, "Ключ Alibaba Cloud ещё не настроен: DASHSCOPE_API_KEY / ALIBABA_WORKSPACE_ID")
-        return
+    engine = (job.get("engine") or "happywan").lower()
 
     if job["status"] == "queued":
         with db() as c:
@@ -598,86 +1098,26 @@ async def process_job(job_id: str) -> None:
             )
 
     try:
-        task_id = job.get("provider_task_id")
+        if engine == "kling":
+            video_bytes = await run_kling_job(job)
+            label = "⚡ Kling 3.0 Pro"
+        elif engine == "seedance":
+            video_bytes = await run_seedance_job(job)
+            label = "🌊 Seedance 2.0"
+        else:
+            video_bytes = await run_happywan_job(job)
+            label = "🎬 HappyWan"
 
-        async with httpx.AsyncClient(timeout=300) as client:
-            if not task_id:
-                media = load_media_b64(job_id)
+        video_file = VIDEO_DIR / f"{job_id}.mp4"
+        video_file.write_bytes(video_bytes)
 
-                input_obj: dict = {}
-                if job["prompt"]:
-                    input_obj["prompt"] = job["prompt"]
-                if media:
-                    input_obj["media"] = media
-
-                payload = {
-                    "model": MODEL,
-                    "input": input_obj,
-                    "parameters": {
-                        "reference_task_type": "reference" if media else "auto",
-                        "resolution": job["resolution"],
-                        "ratio": "adaptive",
-                        "duration": job["duration"],
-                        "audio": bool(job["audio"]),
-                    },
-                }
-
-                headers = {
-                    "Authorization": f"Bearer {DASHSCOPE_API_KEY}",
-                    "X-DashScope-Async": "enable",
-                    "Content-Type": "application/json",
-                }
-
-                r = await client.post(CREATE_URL, headers=headers, json=payload)
-                if r.status_code >= 400:
-                    raise RuntimeError(f"Alibaba {r.status_code}: {r.text[:500]}")
-
-                task_id = r.json()["output"]["task_id"]
-                with db() as c:
-                    c.execute(
-                        "UPDATE jobs SET provider_task_id=?, updated_at=? WHERE id=?",
-                        (task_id, int(time.time()), job_id),
-                    )
-
-            result = None
-            for _ in range(POLL_ATTEMPTS):
-                await asyncio.sleep(POLL_SECONDS)
-                pr = await client.get(
-                    f"{API_ROOT}/tasks/{task_id}",
-                    headers={"Authorization": f"Bearer {DASHSCOPE_API_KEY}"},
-                )
-                if pr.status_code >= 400:
-                    raise RuntimeError(f"Alibaba poll {pr.status_code}: {pr.text[:300]}")
-
-                result = pr.json()
-                status = (result.get("output") or {}).get("task_status")
-                if status in ("SUCCEEDED", "FAILED", "CANCELED", "UNKNOWN"):
-                    break
-
-            output = (result or {}).get("output") or {}
-            if output.get("task_status") != "SUCCEEDED":
-                raise RuntimeError(
-                    f"{output.get('task_status')}: "
-                    f"{output.get('message') or result}"
-                )
-
-            video_url = output.get("video_url")
-            if not video_url:
-                raise RuntimeError("Alibaba не вернул ссылку на видео")
-
-            vr = await client.get(video_url, timeout=600)
-            vr.raise_for_status()
-            video_file = VIDEO_DIR / f"{job_id}.mp4"
-            video_file.write_bytes(vr.content)
-
-        await notify_video(job["user_id"], video_file, "🎬 Ваше видео готово (HappyWan)")
+        await notify_video(job["user_id"], video_file, f"{label} — видео готово")
 
         with db() as c:
             c.execute(
                 "UPDATE jobs SET status='done', video_file=?, error=NULL, updated_at=? WHERE id=?",
                 (video_file.name, int(time.time()), job_id),
             )
-
     except Exception as exc:
         fail_job(job_id, str(exc))
 
@@ -733,7 +1173,6 @@ async def process_upscale(upscale_id: str) -> None:
 
             if not status_url:
                 file_url = await fal_upload_file(client, source, "video/mp4")
-
                 payload = {
                     "video_url": file_url,
                     "upscale_mode": "target",
@@ -742,7 +1181,6 @@ async def process_upscale(upscale_id: str) -> None:
                     "output_quality": "high",
                     "output_write_mode": "balanced",
                 }
-
                 pr = await client.post(
                     f"{FAL_QUEUE}/{FAL_MODEL}",
                     headers={**fal_auth(), "Content-Type": "application/json"},
@@ -755,7 +1193,6 @@ async def process_upscale(upscale_id: str) -> None:
                 request_id = sent.get("request_id")
                 status_url = sent.get("status_url")
                 response_url = sent.get("response_url")
-
                 if not status_url:
                     raise RuntimeError(f"fal: неожиданный ответ {sent}")
 
@@ -763,8 +1200,7 @@ async def process_upscale(upscale_id: str) -> None:
                     c.execute(
                         "UPDATE upscales SET request_id=?, status_url=?, response_url=?, "
                         "updated_at=? WHERE id=?",
-                        (request_id, status_url, response_url,
-                         int(time.time()), upscale_id),
+                        (request_id, status_url, response_url, int(time.time()), upscale_id),
                     )
 
             completed = False
@@ -788,8 +1224,7 @@ async def process_upscale(upscale_id: str) -> None:
                 raise RuntimeError(f"fal result {rr.status_code}: {rr.text[:300]}")
 
             result = rr.json()
-            video_obj = result.get("video") or {}
-            out_url = video_obj.get("url")
+            out_url = (result.get("video") or {}).get("url")
             if not out_url:
                 raise RuntimeError(f"fal: нет ссылки на результат {result}")
 
@@ -806,7 +1241,6 @@ async def process_upscale(upscale_id: str) -> None:
                 "updated_at=? WHERE id=?",
                 (out_file.name, int(time.time()), upscale_id),
             )
-
     except Exception as exc:
         fail_upscale(upscale_id, str(exc))
 
@@ -833,12 +1267,9 @@ async def generate_nano_gemini(
                 "data": base64.b64encode(p.read_bytes()).decode("ascii"),
             }
         })
-
     parts.append({"text": prompt})
 
-    gen_cfg: dict = {
-        "responseModalities": ["TEXT", "IMAGE"],
-    }
+    gen_cfg: dict = {"responseModalities": ["TEXT", "IMAGE"]}
     img_cfg: dict = {}
     if aspect_ratio and aspect_ratio != "auto":
         img_cfg["aspectRatio"] = aspect_ratio
@@ -855,27 +1286,18 @@ async def generate_nano_gemini(
     url = f"{GEMINI_API_BASE}/models/{model_id}:generateContent"
     r = await client.post(
         url,
-        headers={
-            "x-goog-api-key": GEMINI_API_KEY,
-            "Content-Type": "application/json",
-        },
+        headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
         json=payload,
         timeout=180,
     )
-
-    # Если конкретный параметр imageConfig не принят моделью — пробуем без imageSize
     if r.status_code == 400 and "imageConfig" in gen_cfg:
         gen_cfg.pop("imageConfig", None)
         r = await client.post(
             url,
-            headers={
-                "x-goog-api-key": GEMINI_API_KEY,
-                "Content-Type": "application/json",
-            },
+            headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
             json=payload,
             timeout=180,
         )
-
     if r.status_code >= 400:
         raise RuntimeError(f"Gemini {r.status_code}: {r.text[:400]}")
 
@@ -915,58 +1337,22 @@ async def generate_nano_fal(
     valid_refs = [p for p in ref_paths if p.is_file()]
     endpoint = f"{base_model}/edit" if valid_refs else base_model
 
-    payload: dict = {
-        "prompt": prompt,
-        "num_images": 1,
-        "output_format": "png",
-    }
+    payload: dict = {"prompt": prompt, "num_images": 1, "output_format": "png"}
     if aspect_ratio and aspect_ratio != "auto":
         payload["aspect_ratio"] = aspect_ratio
     if tier == "pro" and resolution in ("1K", "2K", "4K"):
         payload["resolution"] = resolution
 
     if valid_refs:
-        uploaded_urls = []
-        for p in valid_refs:
-            uploaded_urls.append(await fal_upload_file(client, p, guess_image_mime(p)))
-        payload["image_urls"] = uploaded_urls
+        payload["image_urls"] = [
+            await fal_upload_file(client, p, guess_image_mime(p)) for p in valid_refs
+        ]
 
-    pr = await client.post(
-        f"{FAL_QUEUE}/{endpoint}",
-        headers={**fal_auth(), "Content-Type": "application/json"},
-        json=payload,
-        timeout=120,
+    res = await fal_submit_and_poll(
+        client, [endpoint], payload,
+        poll_seconds=NANO_FAL_POLL_SECONDS,
+        poll_attempts=NANO_FAL_POLL_ATTEMPTS,
     )
-    if pr.status_code >= 400:
-        raise RuntimeError(f"fal Nano Banana {pr.status_code}: {pr.text[:400]}")
-
-    sent = pr.json()
-    status_url = sent.get("status_url")
-    response_url = sent.get("response_url")
-    if not status_url or not response_url:
-        raise RuntimeError(f"fal: неожиданный ответ {sent}")
-
-    completed = False
-    for _ in range(NANO_FAL_POLL_ATTEMPTS):
-        await asyncio.sleep(NANO_FAL_POLL_SECONDS)
-        st = await client.get(status_url, headers=fal_auth())
-        if st.status_code >= 400:
-            raise RuntimeError(f"fal poll {st.status_code}: {st.text[:300]}")
-        st_val = st.json().get("status")
-        if st_val == "COMPLETED":
-            completed = True
-            break
-        if st_val in ("FAILED", "CANCELLED"):
-            raise RuntimeError(f"fal Nano Banana: {st_val}")
-
-    if not completed:
-        raise RuntimeError("fal Nano Banana: истекло время ожидания")
-
-    rr = await client.get(response_url, headers=fal_auth())
-    if rr.status_code >= 400:
-        raise RuntimeError(f"fal result {rr.status_code}: {rr.text[:300]}")
-
-    res = rr.json()
     images = res.get("images") or []
     if not images or not images[0].get("url"):
         raise RuntimeError(f"fal не вернул картинку: {res}")
@@ -1067,7 +1453,6 @@ async def process_image(image_id: str) -> None:
                 "mime_type=?, note=?, error=NULL, updated_at=? WHERE id=?",
                 (used_provider, model_used, out_file.name, mime_type, note, int(time.time()), image_id),
             )
-
     except Exception as exc:
         fail_image(image_id, str(exc))
 
@@ -1075,18 +1460,15 @@ async def process_image(image_id: str) -> None:
 # ---------------------------------------------------------------- автоочистка
 
 def cleanup_old_files() -> dict:
-    """Удалить неизбранные файлы старше CLEANUP_AGE_DAYS и подчистить базу."""
     cutoff = int(time.time() - CLEANUP_AGE_DAYS * 86400)
     removed_files = 0
     removed_upscales = 0
     removed_jobs = 0
     removed_images = 0
 
-    # 1) просроченные токены входа
     with db() as c:
         c.execute("DELETE FROM web_login_tokens WHERE expires_at < ? OR used = 1", (int(time.time()),))
 
-    # 2) видео-файлы апскейлов старше cutoff (если родитель не в избранном)
     with db() as c:
         old_up = c.execute(
             "SELECT u.id, u.video_file FROM upscales u "
@@ -1108,7 +1490,6 @@ def cleanup_old_files() -> dict:
         with db() as c:
             c.execute(f"DELETE FROM upscales WHERE id IN ({placeholders})", ids)
 
-    # 3) старые неизбранные джобы видео + их загрузки
     with db() as c:
         old_jobs = c.execute(
             "SELECT id, video_file FROM jobs WHERE created_at < ? AND favorite = 0",
@@ -1139,7 +1520,6 @@ def cleanup_old_files() -> dict:
             c.execute(f"DELETE FROM jobs WHERE id IN ({placeholders})", ids)
         removed_jobs = len(ids)
 
-    # 4) старые неизбранные изображения Nano Banana
     with db() as c:
         old_imgs = c.execute(
             "SELECT id, image_file FROM images WHERE created_at < ? AND favorite = 0",
@@ -1193,7 +1573,7 @@ async def cleanup_loop() -> None:
         await asyncio.sleep(CLEANUP_INTERVAL_SECONDS)
 
 
-# ---------------------------------------------------------------- воркеры (раздельные очереди для параллельной работы!)
+# ---------------------------------------------------------------- воркеры
 
 async def video_worker_loop(q: asyncio.Queue) -> None:
     while True:
@@ -1251,19 +1631,18 @@ async def cmd_start(message: Message):
     if not is_allowed(message.from_user.id):
         await message.answer(
             "⛔ Доступ закрыт.\n"
-            f"Твой ID: <code>{message.from_user.id}</code> — отправь его владельцу, "
-            "чтобы он добавил тебя в список."
+            f"Твой ID: <code>{message.from_user.id}</code> — отправь его владельцу."
         )
         return
 
     await message.answer(
-        "✨ <b>Lilmonako AI Studio 2.0</b>\n\n"
-        "🎬 <b>HappyWan</b> — генерация видео из фото, музыки и промпта\n"
-        "🍌 <b>Nano Banana</b> — генерация и редактирование фото + перенос в видео в 1 клик\n"
-        "🧠 <b>AI-режиссёр (Gemini)</b> — прокачка промптов по тексту и референсам\n"
-        "✨ <b>SeedVR2</b> — апскейл видео до 4K\n\n"
-        "📱 На телефоне нажми кнопку ниже.\n"
-        "💻 Для входа с <b>компьютера</b> отправь команду /web",
+        "✨ <b>Lilmonako Cinema Studio 3.0</b>\n\n"
+        "🎬 <b>HappyWan · Kling 3.0 Pro · Seedance 2.0</b> — мульти-движок видео\n"
+        "🍌 <b>Nano Banana</b> — фото-студия + перенос в видео в 1 клик\n"
+        "✂️ <b>Монтаж</b> — продолжение сцен с последнего кадра + склейка клипа с музыкой\n"
+        "✨ <b>SeedVR2 4K</b> — апскейл видео + сравнение До/После\n\n"
+        "📱 На телефоне жми кнопку ниже.\n"
+        "💻 На <b>компьютере</b> отправь команду /web",
         reply_markup=main_menu_kb(),
     )
 
@@ -1284,11 +1663,11 @@ async def cmd_web(message: Message):
     ]])
 
     await message.answer(
-        "💻 <b>Вход в Lilmonako Studio с компьютера</b>\n\n"
-        f"1️⃣ Открой на ПК: <code>{PUBLIC_URL}</code>\n"
+        "💻 <b>Вход в Lilmonako Cinema Studio 3.0 с ПК</b>\n\n"
+        f"1️⃣ Открой в браузере: <code>{PUBLIC_URL}</code>\n"
         f"2️⃣ Введи одноразовый код: <code>{pretty_code}</code>\n\n"
-        "Или просто перешли/открой кнопку ниже прямо в браузере ПК.\n"
-        "<i>Ссылка и код действуют 10 минут, сессия сохранится на 30 дней.</i>",
+        "Или просто нажми кнопку ниже прямо на компьютере.\n"
+        "<i>Код действует 10 минут, сессия сохранится на 30 дней.</i>",
         reply_markup=kb,
     )
 
@@ -1400,18 +1779,21 @@ async def lifespan(app: FastAPI):
 
 # ---------------------------------------------------------------- FastAPI
 
-app = FastAPI(title="Lilmonako Studio 2.0", lifespan=lifespan)
+app = FastAPI(title="Lilmonako Cinema Studio 3.0", lifespan=lifespan)
 
 
 @app.get("/health")
 async def health():
     return {
         "ok": True,
-        "version": "2.0",
+        "version": "3.0",
         "happywan": bool(DASHSCOPE_API_KEY and WORKSPACE_ID),
+        "kling": bool(FAL_KEY),
+        "seedance": bool(FAL_KEY),
         "nano_banana": bool(GEMINI_API_KEY or FAL_KEY),
         "director": bool(GEMINI_API_KEY),
         "upscale": bool(FAL_KEY),
+        "ffmpeg": bool(shutil.which("ffmpeg")),
     }
 
 
@@ -1423,7 +1805,7 @@ async def index():
 @app.get("/api/public-info")
 async def public_info():
     return {
-        "app": "Lilmonako Studio 2.0",
+        "app": "Lilmonako Cinema Studio 3.0",
         "bot_username": bot_username,
         "has_bot": bool(BOT_TOKEN),
     }
@@ -1492,17 +1874,18 @@ async def me(user: dict = Depends(current_user)):
     uid = int(user["id"])
     with db() as c:
         jrow = c.execute(
-            "SELECT COUNT(*) AS n, COALESCE(SUM(price_usd), 0) AS s "
+            "SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN status!='failed' THEN price_usd ELSE 0 END), 0) AS s "
             "FROM jobs WHERE user_id=?",
             (uid,),
         ).fetchone()
         irow = c.execute(
-            "SELECT COUNT(*) AS n, COALESCE(SUM(price_usd), 0) AS s "
+            "SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN status!='failed' THEN price_usd ELSE 0 END), 0) AS s "
             "FROM images WHERE user_id=?",
             (uid,),
         ).fetchone()
         urow = c.execute(
-            "SELECT COALESCE(SUM(price_usd), 0) AS s FROM upscales WHERE user_id=?",
+            "SELECT COALESCE(SUM(CASE WHEN status!='failed' THEN price_usd ELSE 0 END), 0) AS s "
+            "FROM upscales WHERE user_id=?",
             (uid,),
         ).fetchone()
 
@@ -1521,13 +1904,21 @@ async def me(user: dict = Depends(current_user)):
         "min_duration": MIN_DURATION,
         "max_duration": MAX_DURATION,
         "resolutions": RESOLUTIONS,
+        "ratios": VIDEO_RATIOS,
         "prices": PRICE_PER_SECOND,
+        "engines": {
+            "happywan": {**VIDEO_ENGINES["happywan"], "enabled": bool(DASHSCOPE_API_KEY and WORKSPACE_ID)},
+            "kling": {**VIDEO_ENGINES["kling"], "enabled": bool(FAL_KEY)},
+            "seedance": {**VIDEO_ENGINES["seedance"], "enabled": bool(FAL_KEY)},
+        },
         "max_files": MAX_FILES,
         "max_prompt": MAX_PROMPT_CHARS,
         "jobs_count": jrow["n"],
         "images_count": irow["n"],
         "spent_usd": round((jrow["s"] or 0) + (irow["s"] or 0) + (urow["s"] or 0), 2),
         "happywan_enabled": bool(DASHSCOPE_API_KEY and WORKSPACE_ID),
+        "kling_enabled": bool(FAL_KEY),
+        "seedance_enabled": bool(FAL_KEY),
         "upscale_enabled": bool(FAL_KEY),
         "upscale_targets": list(UPSCALE_TARGETS.keys()),
         "nano_banana_enabled": bool(nano_providers),
@@ -1536,10 +1927,11 @@ async def me(user: dict = Depends(current_user)):
         "nano_resolutions": NANO_RESOLUTIONS,
         "nano_prices": NANO_PRICES,
         "director_enabled": bool(GEMINI_API_KEY),
+        "ffmpeg_enabled": bool(shutil.which("ffmpeg")),
     }
 
 
-# ---------------------------------------------------------------- API: Видео (HappyWan)
+# ---------------------------------------------------------------- API: Видео (HappyWan / Kling 3.0 / Seedance 2.0)
 
 def resolve_source_images(uid: int, raw_ids: str) -> list[Path]:
     if not raw_ids or not raw_ids.strip():
@@ -1579,28 +1971,50 @@ def resolve_source_images(uid: int, raw_ids: str) -> list[Path]:
 async def create_task(
     user: dict = Depends(current_user),
     prompt: str = Form(""),
+    engine: str = Form("happywan"),
     duration: int = Form(5),
     resolution: str = Form("720P"),
+    ratio: str = Form("adaptive"),
+    camera: str = Form(""),
     audio: int = Form(0),
     source_image_ids: str = Form(""),
+    end_image_id: str = Form(""),
     photos: list[UploadFile] = File(default=[]),
+    end_photo: UploadFile | None = File(default=None),
     audios: list[UploadFile] = File(default=[]),
 ):
     uid = int(user["id"])
     prompt = prompt.strip()
-    linked_imgs = resolve_source_images(uid, source_image_ids)
+    engine = (engine or "happywan").strip().lower()
+    if engine not in VIDEO_ENGINES:
+        raise HTTPException(400, f"Неизвестный движок: {engine}")
 
-    if duration < MIN_DURATION or duration > MAX_DURATION:
+    eng_cfg = VIDEO_ENGINES[engine]
+    if engine == "happywan" and (not DASHSCOPE_API_KEY or not WORKSPACE_ID):
+        raise HTTPException(503, "HappyWan не настроен: нужны DASHSCOPE_API_KEY и ALIBABA_WORKSPACE_ID")
+    if engine in ("kling", "seedance") and not FAL_KEY:
+        raise HTTPException(503, f"Для {eng_cfg['name']} нужен FAL_KEY в Railway Variables")
+
+    if duration < eng_cfg["min_duration"] or duration > eng_cfg["max_duration"]:
         raise HTTPException(
-            400, f"Длительность должна быть от {MIN_DURATION} до {MAX_DURATION} секунд"
+            400,
+            f"Для {eng_cfg['name']} длительность от {eng_cfg['min_duration']} до {eng_cfg['max_duration']} сек",
         )
     if resolution not in RESOLUTIONS:
         raise HTTPException(400, "Недопустимое разрешение")
+    if ratio not in VIDEO_RATIOS:
+        raise HTTPException(400, f"Недопустимое соотношение сторон: {ratio}")
+    if camera not in CAMERA_PRESETS:
+        camera = ""
     if len(prompt) > MAX_PROMPT_CHARS:
         raise HTTPException(400, f"Промпт длиннее {MAX_PROMPT_CHARS} символов")
+
+    linked_imgs = resolve_source_images(uid, source_image_ids)
+    linked_end = resolve_source_images(uid, end_image_id)[:1]
+
     if not prompt and not photos and not linked_imgs:
         raise HTTPException(400, "Нужен промпт или хотя бы одно фото")
-    if len(photos) + len(audios) + len(linked_imgs) > MAX_FILES:
+    if len(photos) + len(audios) + len(linked_imgs) + (1 if end_photo else 0) > MAX_FILES:
         raise HTTPException(400, f"Слишком много файлов (максимум {MAX_FILES})")
 
     job_id = os.urandom(16).hex()
@@ -1609,10 +2023,13 @@ async def create_task(
     saved: list[Path] = []
 
     async def save(upload: UploadFile, kind: str) -> Path:
-        suffix = resolve_upload_suffix(upload, kind)
-        allowed = IMAGE_EXT if kind == "image" else AUDIO_EXT
+        suffix = resolve_upload_suffix(upload, "image" if kind == "end_image" else kind)
+        allowed = IMAGE_EXT if kind in ("image", "end_image") else AUDIO_EXT
         if suffix not in allowed:
-            raise HTTPException(415, f"Неподдерживаемый тип файла: {suffix or 'без расширения'}")
+            if kind == "audio" and shutil.which("ffmpeg"):
+                suffix = ".audio"
+            else:
+                raise HTTPException(415, f"Неподдерживаемый тип файла: {suffix or 'без расширения'}")
 
         data = await upload.read(MAX_FILE_BYTES + 1)
         if not data:
@@ -1622,12 +2039,17 @@ async def create_task(
 
         dest = job_dir / (os.urandom(16).hex() + suffix)
         dest.write_bytes(data)
+        if kind == "audio":
+            try:
+                dest = await normalize_audio_for_happywan(dest)
+            except Exception as exc:
+                dest.unlink(missing_ok=True)
+                raise HTTPException(400, str(exc))
         saved.append(dest)
         return dest
 
     try:
         records: list[tuple[Path, str]] = []
-        # Сначала прилинкованные кадры из Nano Banana (копируем, чтобы не зависеть от удаления исходника)
         for src in linked_imgs:
             dest = job_dir / (os.urandom(16).hex() + src.suffix.lower())
             dest.write_bytes(src.read_bytes())
@@ -1635,6 +2057,16 @@ async def create_task(
             records.append((dest, "image"))
         for f in photos:
             records.append((await save(f, "image"), "image"))
+
+        if end_photo and (end_photo.filename or end_photo.size):
+            records.append((await save(end_photo, "end_image"), "end_image"))
+        elif linked_end:
+            src = linked_end[0]
+            dest = job_dir / (os.urandom(16).hex() + src.suffix.lower())
+            dest.write_bytes(src.read_bytes())
+            saved.append(dest)
+            records.append((dest, "end_image"))
+
         for f in audios:
             records.append((await save(f, "audio"), "audio"))
 
@@ -1645,15 +2077,15 @@ async def create_task(
                 f"Суммарный размер файлов слишком большой (макс. {MAX_TOTAL_BYTES // (1024 * 1024)} МБ)",
             )
 
-        price = round(PRICE_PER_SECOND[resolution] * duration, 2)
+        price = round(eng_cfg["prices"][resolution] * duration, 2)
         now = int(time.time())
 
         with db() as c:
             c.execute(
-                "INSERT INTO jobs(id,user_id,prompt,duration,resolution,audio,"
+                "INSERT INTO jobs(id,user_id,prompt,duration,resolution,ratio,engine,camera,audio,"
                 "status,price_usd,favorite,created_at,updated_at) "
-                "VALUES(?,?,?,?,?,?,?,?,0,?,?)",
-                (job_id, uid, prompt, duration, resolution, int(bool(audio)),
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?,?)",
+                (job_id, uid, prompt, duration, resolution, ratio, engine, camera, int(bool(audio)),
                  "queued", price, now, now),
             )
             c.executemany(
@@ -1668,7 +2100,7 @@ async def create_task(
             p.unlink(missing_ok=True)
         raise
 
-    return {"id": job_id, "status": "queued", "price_usd": price}
+    return {"id": job_id, "engine": engine, "status": "queued", "price_usd": price}
 
 
 @app.get("/api/tasks")
@@ -1676,7 +2108,7 @@ async def list_tasks(user: dict = Depends(current_user)):
     uid = int(user["id"])
     with db() as c:
         rows = c.execute(
-            "SELECT id,prompt,duration,resolution,audio,status,error,"
+            "SELECT id,prompt,duration,resolution,ratio,engine,camera,audio,status,error,"
             "video_file,price_usd,favorite,created_at FROM jobs "
             "WHERE user_id=? ORDER BY created_at DESC LIMIT 80",
             (uid,),
@@ -1707,9 +2139,12 @@ async def list_tasks(user: dict = Depends(current_user)):
         out.append({
             "id": r["id"],
             "kind": "video",
+            "engine": r["engine"] or "happywan",
+            "camera": r["camera"] or "",
             "prompt": r["prompt"],
             "duration": r["duration"],
             "resolution": r["resolution"],
+            "ratio": r["ratio"] or "adaptive",
             "audio": bool(r["audio"]),
             "status": r["status"],
             "error": r["error"],
@@ -1727,9 +2162,7 @@ async def list_tasks(user: dict = Depends(current_user)):
 async def get_task(job_id: str, user: dict = Depends(current_user)):
     uid = int(user["id"])
     with db() as c:
-        r = c.execute(
-            "SELECT * FROM jobs WHERE id=? AND user_id=?", (job_id, uid)
-        ).fetchone()
+        r = c.execute("SELECT * FROM jobs WHERE id=? AND user_id=?", (job_id, uid)).fetchone()
     if not r:
         raise HTTPException(404, "Задача не найдена")
 
@@ -1737,9 +2170,12 @@ async def get_task(job_id: str, user: dict = Depends(current_user)):
     return {
         "id": r["id"],
         "kind": "video",
+        "engine": r["engine"] or "happywan",
+        "camera": r["camera"] or "",
         "prompt": r["prompt"],
         "duration": r["duration"],
         "resolution": r["resolution"],
+        "ratio": r["ratio"] or "adaptive",
         "audio": bool(r["audio"]),
         "status": r["status"],
         "error": r["error"],
@@ -1793,15 +2229,11 @@ async def delete_task(job_id: str, user: dict = Depends(current_user)):
 @app.get("/api/tasks/{job_id}/video")
 async def get_video(job_id: str, token: str = "", download: int = 0):
     with db() as c:
-        r = c.execute(
-            "SELECT user_id, video_file, status FROM jobs WHERE id=?", (job_id,)
-        ).fetchone()
-
+        r = c.execute("SELECT user_id, video_file, status FROM jobs WHERE id=?", (job_id,)).fetchone()
     if not r or r["status"] != "done" or not r["video_file"]:
         raise HTTPException(404, "Видео не найдено")
 
     check_media_token("vid", job_id, r["user_id"], token)
-
     path = VIDEO_DIR / r["video_file"]
     if not path.is_file():
         raise HTTPException(404, "Файл отсутствует")
@@ -1809,6 +2241,152 @@ async def get_video(job_id: str, token: str = "", download: int = 0):
     if download:
         return FileResponse(path, media_type="video/mp4", filename=f"lilmonako_video_{job_id[:8]}.mp4")
     return FileResponse(path, media_type="video/mp4")
+
+
+# ---------------------------------------------------------------- API: Кино-инструменты (Extract Last Frame + Stitch Clip)
+
+@app.post("/api/tasks/{job_id}/extract-frame")
+async def extract_last_frame(job_id: str, user: dict = Depends(current_user)):
+    uid = int(user["id"])
+    with db() as c:
+        r = c.execute("SELECT * FROM jobs WHERE id=? AND user_id=?", (job_id, uid)).fetchone()
+        up = c.execute(
+            "SELECT video_file FROM upscales WHERE job_id=? AND status='done' AND video_file IS NOT NULL "
+            "ORDER BY created_at DESC LIMIT 1",
+            (job_id,),
+        ).fetchone()
+    if not r or r["status"] != "done" or not r["video_file"]:
+        raise HTTPException(404, "Готовое видео не найдено")
+
+    src_video = VIDEO_DIR / (up["video_file"] if up and (VIDEO_DIR / up["video_file"]).is_file() else r["video_file"])
+    if not src_video.is_file():
+        raise HTTPException(404, "Файл видео отсутствует")
+
+    image_id = os.urandom(16).hex()
+    out_png = IMAGE_DIR / f"{image_id}.png"
+    try:
+        await asyncio.to_thread(_extract_last_frame_sync, src_video, out_png)
+    except Exception as exc:
+        out_png.unlink(missing_ok=True)
+        raise HTTPException(500, str(exc))
+
+    now = int(time.time())
+    prompt_label = f"Последний кадр: {(r['prompt'] or 'Видео')[:140]}"
+    with db() as c:
+        c.execute(
+            "INSERT INTO images(id,user_id,prompt,tier,provider,model_used,aspect_ratio,resolution,"
+            "status,image_file,mime_type,price_usd,favorite,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,?,?)",
+            (image_id, uid, prompt_label, "standard", "frame", "last-frame",
+             r["ratio"] or "auto", r["resolution"] or "1K", "done", out_png.name,
+             "image/png", 0.0, now, now),
+        )
+
+    tok = sign_image(image_id, uid)
+    return {
+        "id": image_id,
+        "kind": "image",
+        "prompt": r["prompt"] or "",
+        "image_url": f"/api/images/{image_id}/file?token={tok}",
+        "download_url": f"/api/images/{image_id}/file?token={tok}&download=1",
+    }
+
+
+@app.post("/api/stitch")
+async def stitch_clips(
+    user: dict = Depends(current_user),
+    job_ids: str = Form(...),
+    title: str = Form("Склеенный клип"),
+    ratio: str = Form("16:9"),
+    audio: UploadFile | None = File(default=None),
+):
+    uid = int(user["id"])
+    try:
+        ids = json.loads(job_ids)
+        if not isinstance(ids, list):
+            raise ValueError
+        ids = [str(x).strip() for x in ids if str(x).strip()]
+    except Exception:
+        ids = [x.strip() for x in job_ids.split(",") if x.strip()]
+
+    if len(ids) < 2:
+        raise HTTPException(400, "Выбери минимум 2 готовых видео для склейки")
+    if len(ids) > 10:
+        raise HTTPException(400, "Максимум 10 клипов за одну склейку")
+
+    dims = {
+        "16:9": (1280, 720),
+        "9:16": (720, 1280),
+        "1:1": (1080, 1080),
+        "4:3": (1280, 960),
+        "3:4": (960, 1280),
+        "21:9": (1680, 720),
+    }
+    width, height = dims.get(ratio, (1280, 720))
+
+    clip_paths: list[Path] = []
+    with db() as c:
+        for jid in ids:
+            r = c.execute(
+                "SELECT video_file, status FROM jobs WHERE id=? AND user_id=?", (jid, uid)
+            ).fetchone()
+            if not r or r["status"] != "done" or not r["video_file"]:
+                raise HTTPException(400, f"Видео {jid[:8]} не готово или не найдено")
+            up = c.execute(
+                "SELECT video_file FROM upscales WHERE job_id=? AND status='done' AND video_file IS NOT NULL "
+                "ORDER BY created_at DESC LIMIT 1",
+                (jid,),
+            ).fetchone()
+            p = VIDEO_DIR / (up["video_file"] if up and (VIDEO_DIR / up["video_file"]).is_file() else r["video_file"])
+            if not p.is_file():
+                raise HTTPException(404, f"Файл клипа {jid[:8]} отсутствует на диске")
+            clip_paths.append(p)
+
+    new_id = os.urandom(16).hex()
+    tmp_audio: Path | None = None
+    out_file = VIDEO_DIR / f"{new_id}.mp4"
+
+    try:
+        if audio and (audio.filename or audio.size):
+            data = await audio.read(MAX_FILE_BYTES + 1)
+            if data and len(data) <= MAX_FILE_BYTES:
+                sfx = resolve_upload_suffix(audio, "audio") or ".audio"
+                tmp_dir = UPLOAD_DIR / new_id
+                tmp_dir.mkdir(parents=True, exist_ok=True)
+                tmp_audio = tmp_dir / f"music{sfx}"
+                tmp_audio.write_bytes(data)
+
+        total_dur = await asyncio.to_thread(_stitch_videos_sync, clip_paths, out_file, tmp_audio, width, height)
+    except Exception as exc:
+        out_file.unlink(missing_ok=True)
+        raise HTTPException(500, str(exc))
+    finally:
+        if tmp_audio:
+            tmp_audio.unlink(missing_ok=True)
+            with suppress(OSError):
+                tmp_audio.parent.rmdir()
+
+    now = int(time.time())
+    clean_title = (title or "Склеенный клип").strip()[:200]
+    prompt_text = f"✂️ {clean_title} ({len(ids)} сцен)"
+    with db() as c:
+        c.execute(
+            "INSERT INTO jobs(id,user_id,prompt,duration,resolution,ratio,engine,camera,audio,"
+            "status,video_file,price_usd,favorite,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,'done',?,0,0,?,?)",
+            (new_id, uid, prompt_text, max(1, int(round(total_dur))), "720P", ratio,
+             "stitch", "", 1, out_file.name, now, now),
+        )
+
+    await notify_video(uid, out_file, f"✂️ {prompt_text} готов!")
+    tok = sign_video(new_id, uid)
+    return {
+        "id": new_id,
+        "status": "done",
+        "duration": max(1, int(round(total_dur))),
+        "video_url": f"/api/tasks/{new_id}/video?token={tok}",
+        "download_url": f"/api/tasks/{new_id}/video?token={tok}&download=1",
+    }
 
 
 # ---------------------------------------------------------------- API: Апскейл (SeedVR2)
@@ -1820,17 +2398,13 @@ async def create_upscale(
     target: str = Form("1080p"),
 ):
     uid = int(user["id"])
-
     if not FAL_KEY:
         raise HTTPException(503, "Апскейл не настроен: добавь FAL_KEY в Variables")
     if target not in UPSCALE_TARGETS:
         raise HTTPException(400, f"Недопустимая цель: {target}")
 
     with db() as c:
-        r = c.execute(
-            "SELECT * FROM jobs WHERE id=? AND user_id=?", (job_id, uid)
-        ).fetchone()
-
+        r = c.execute("SELECT * FROM jobs WHERE id=? AND user_id=?", (job_id, uid)).fetchone()
     if not r:
         raise HTTPException(404, "Задача не найдена")
     if r["status"] != "done" or not r["video_file"]:
@@ -1838,8 +2412,7 @@ async def create_upscale(
 
     with db() as c:
         exists = c.execute(
-            "SELECT id FROM upscales WHERE job_id=? AND target=? "
-            "AND status IN ('queued','running')",
+            "SELECT id FROM upscales WHERE job_id=? AND target=? AND status IN ('queued','running')",
             (job_id, target),
         ).fetchone()
     if exists:
@@ -1851,8 +2424,8 @@ async def create_upscale(
 
     with db() as c:
         c.execute(
-            "INSERT INTO upscales(id,job_id,user_id,target,status,price_usd,"
-            "created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+            "INSERT INTO upscales(id,job_id,user_id,target,status,price_usd,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?)",
             (upscale_id, job_id, uid, target, "queued", price, now, now),
         )
 
@@ -1866,9 +2439,7 @@ async def create_upscale(
 async def get_upscale(upscale_id: str, user: dict = Depends(current_user)):
     uid = int(user["id"])
     with db() as c:
-        r = c.execute(
-            "SELECT * FROM upscales WHERE id=? AND user_id=?", (upscale_id, uid)
-        ).fetchone()
+        r = c.execute("SELECT * FROM upscales WHERE id=? AND user_id=?", (upscale_id, uid)).fetchone()
     if not r:
         raise HTTPException(404, "Апскейл не найден")
 
@@ -1893,12 +2464,10 @@ async def get_upscale_video(upscale_id: str, token: str = "", download: int = 0)
             "SELECT user_id, video_file, target, status FROM upscales WHERE id=?",
             (upscale_id,),
         ).fetchone()
-
     if not r or r["status"] != "done" or not r["video_file"]:
         raise HTTPException(404, "Видео не найдено")
 
     check_media_token("up", upscale_id, r["user_id"], token)
-
     path = VIDEO_DIR / r["video_file"]
     if not path.is_file():
         raise HTTPException(404, "Файл отсутствует")
@@ -2107,7 +2676,6 @@ async def get_image_file(image_id: str, token: str = "", download: int = 0):
         raise HTTPException(404, "Изображение не найдено")
 
     check_media_token("img", image_id, r["user_id"], token)
-
     path = IMAGE_DIR / r["image_file"]
     if not path.is_file():
         raise HTTPException(404, "Файл отсутствует")
@@ -2155,7 +2723,6 @@ async def ai_director(
     linked_imgs = resolve_source_images(uid, source_image_ids)
 
     parts: list[dict] = []
-    # Передаём до 3 референсов, чтобы Gemini видел сцену/персонажа
     attached_count = 0
     for src in linked_imgs[:3]:
         parts.append({
@@ -2187,7 +2754,7 @@ async def ai_director(
 
     if mode == "ideas":
         instruction = (
-            "Ты — топовый AI-режиссёр и арт-директор для видео-генерации (Alibaba HappyWan) и фото (Nano Banana).\n"
+            "Ты — топовый AI-режиссёр для видео-генерации (HappyWan / Kling / Seedance) и фото (Nano Banana).\n"
             f"Стиль: {style_desc}. Длительность видео: {duration} сек.\n"
             f"Идея пользователя: {idea or 'придумай на основе прикреплённых изображений'}.\n"
             "Верни СТРОГО валидный JSON без markdown-обёртки:\n"
@@ -2198,22 +2765,19 @@ async def ai_director(
         )
     elif mode == "image_prompt":
         instruction = (
-            "Ты — арт-директор фото-продакшна для Google Nano Banana (генерация и редактирование изображений).\n"
+            "Ты — арт-директор фото-продакшна для Google Nano Banana.\n"
             f"Стиль: {style_desc}.\n"
             f"Запрос пользователя: {idea or 'сделай кинематографичный ключевой кадр на основе этих референсов'}.\n"
-            "Преврати запрос в мощный, точный промпт для Nano Banana (композиция, свет, линза, фактура, цветокоррекция; "
-            "если есть фото-референсы — сохраняй внешность/ключевой объект).\n"
             "Верни СТРОГО валидный JSON без markdown-обёртки:\n"
-            '{"prompt": "улучшенный детальный промпт (на английском для максимального качества генерации)", '
-            '"tip": "короткий комментарий режиссёра на русском (1-2 предложения), что именно усилено"}'
+            '{"prompt": "улучшенный детальный промпт (на английском для максимального качества)", '
+            '"tip": "короткий комментарий на русском (1-2 предложения), что усилено"}'
         )
     else:
         instruction = (
-            "Ты — режиссёр-постановщик для генерации видео (Alibaba HappyWan / Seedance-уровень).\n"
+            "Ты — режиссёр-постановщик для видео-генерации (HappyWan / Kling 3.0 / Seedance 2.0).\n"
             f"Стиль: {style_desc}. Целевая длительность: {duration} секунд.\n"
             f"Идея пользователя: {idea or 'оживи прикреплённые референс-фото в кинематографичную сцену'}.\n"
-            "Напиши один плотный, кинематографичный промпт с чётким движением камеры, блокировкой персонажа в кадре, "
-            "светом, физикой среды, темпом и финальным кадром. Без воды и списков.\n"
+            "Напиши плотный кинематографичный промпт с камерой, светом, физикой и финальным кадром.\n"
             "Верни СТРОГО валидный JSON без markdown-обёртки:\n"
             '{"prompt": "улучшенный режиссёрский видео-промпт (на английском, 70-130 слов)", '
             '"tip": "короткий комментарий на русском (1-2 предложения), как поставлена сцена"}'
@@ -2223,23 +2787,16 @@ async def ai_director(
 
     payload = {
         "contents": [{"role": "user", "parts": parts}],
-        "generationConfig": {
-            "responseMimeType": "application/json",
-            "temperature": 0.8,
-        },
+        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.8},
     }
 
     url = f"{GEMINI_API_BASE}/models/{GEMINI_TEXT_MODEL}:generateContent"
     async with httpx.AsyncClient(timeout=60) as client:
         r = await client.post(
             url,
-            headers={
-                "x-goog-api-key": GEMINI_API_KEY,
-                "Content-Type": "application/json",
-            },
+            headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
             json=payload,
         )
-
     if r.status_code >= 400:
         raise HTTPException(502, f"Gemini Director {r.status_code}: {r.text[:300]}")
 
@@ -2263,7 +2820,6 @@ async def ai_director(
             parsed = {"ideas": [{"title": "Концепт от AI-режиссёра", "prompt": text_out, "note": "Готовый промпт"}]}
         else:
             parsed = {"prompt": text_out, "tip": "Промпт улучшен Gemini"}
-
     return parsed
 
 

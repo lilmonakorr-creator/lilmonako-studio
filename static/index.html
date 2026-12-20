@@ -3,23 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Lilmonako Studio 2.0 — AI Video &amp; Nano Banana</title>
+  <title>Lilmonako Cinema Studio 3.0 — HappyWan · Kling · Seedance · Nano Banana</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="https://telegram.org/js/telegram-web-app.js?65"></script>
-  <link rel="stylesheet" href="/static/app.css?v=2">
+  <link rel="stylesheet" href="/static/app.css?v=4">
 </head>
-<body data-mode="video" data-mobile-view="create">
+<body data-mode="video" data-engine="happywan" data-mobile-view="create">
   <div class="ambient" aria-hidden="true">
     <div class="orb orb-1"></div>
     <div class="orb orb-2"></div>
-    <div class="orb orb-3"></div>
     <div class="grid-overlay"></div>
   </div>
 
   <div class="app-shell">
-    <!-- Top Bar -->
+    <!-- Top Studio Bar -->
     <header class="topbar">
       <div class="brand">
         <div class="logo-mark">
@@ -28,52 +27,70 @@
         <div class="brand-info">
           <div class="brand-title">
             <h1>Lilmonako Studio</h1>
-            <span class="ver-badge">2.0</span>
+            <span class="ver-badge">3.0 PRO</span>
           </div>
           <div class="brand-sub" id="userLine">Подключаемся к студии…</div>
         </div>
       </div>
 
       <div class="topbar-right">
-        <div class="engine-pills" id="enginePills">
+        <div class="engine-pills">
           <span class="epill" id="epHappy"><span class="dot"></span>HappyWan</span>
-          <span class="epill" id="epBanana"><span class="dot"></span>Nano Banana</span>
-          <span class="epill" id="epDirector"><span class="dot"></span>Gemini AI</span>
-          <span class="epill" id="epUpscale"><span class="dot"></span>4K SeedVR2</span>
+          <span class="epill" id="epKling"><span class="dot"></span>Kling 3.0</span>
+          <span class="epill" id="epSeedance"><span class="dot"></span>Seedance 2</span>
+          <span class="epill" id="epBanana"><span class="dot"></span>Banana</span>
+          <span class="epill" id="epDirector"><span class="dot"></span>Gemini</span>
         </div>
-        <div class="stat-chip" id="statChip" title="Сгенерировано видео + фото и примерный расход">0 · $0.00</div>
-        <button class="icon-btn" id="refreshBtn" title="Обновить галерею">
+        <div class="stat-chip" id="statChip" title="Количество генераций и расходы (без учёта ошибок)">0 · $0.00</div>
+        <button class="icon-btn" id="refreshBtn" title="Обновить студию">
           <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0113.7-5.6L20 9M20 12a8 8 0 01-13.7 5.6L4 15"/><path d="M20 4v5h-5M4 20v-5h5"/></svg>
         </button>
-        <button class="icon-btn" id="logoutBtn" title="Выйти из веб-сессии" style="display:none">
+        <button class="icon-btn" id="logoutBtn" title="Выйти с ПК" style="display:none">
           <svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
         </button>
       </div>
     </header>
 
-    <!-- Main 2-Column Workspace -->
+    <!-- 2-Column Cinema Cockpit -->
     <div class="workspace">
-      <!-- Left: Studio Composer -->
+      <!-- Left: Multi-Engine Composer -->
       <aside class="composer-col">
         <div class="mode-switch" role="tablist">
           <div class="mode-glider" aria-hidden="true"></div>
           <button class="mode-btn active" data-set-mode="video" role="tab" aria-selected="true">
-            🎬 Видео <span class="tag-mini">HappyWan</span>
+            🎬 Видео <span class="tag-mini">3 модели</span>
           </button>
           <button class="mode-btn" data-set-mode="image" role="tab" aria-selected="false">
             🍌 Фото <span class="tag-mini">Nano Banana</span>
           </button>
         </div>
 
-        <!-- PANE 1: VIDEO (HappyWan) -->
+        <!-- PANE 1: MULTI-ENGINE VIDEO STUDIO -->
         <div class="pane active" id="paneVideo">
+          <!-- Model Switcher Deck -->
+          <div class="engine-deck" id="engineDeck">
+            <button type="button" class="eng-card active" data-eng="happywan">
+              <div class="eng-top"><span class="eng-name">🎬 HappyWan</span><span class="eng-dot"></span></div>
+              <span class="eng-sub">до 45с · Музыка</span>
+            </button>
+            <button type="button" class="eng-card" data-eng="kling">
+              <div class="eng-top"><span class="eng-name">⚡ Kling 3.0</span><span class="eng-dot"></span></div>
+              <span class="eng-sub">Pro · Кадр А→Б</span>
+            </button>
+            <button type="button" class="eng-card" data-eng="seedance">
+              <div class="eng-top"><span class="eng-name">🌊 Seedance 2</span><span class="eng-dot"></span></div>
+              <span class="eng-sub">Динамика · Звук</span>
+            </button>
+          </div>
+
+          <!-- Media / Start+End Frame / Audio Waveform Card -->
           <section class="card">
             <div class="sec-head">
-              <span class="label">
+              <span class="label" id="photoSectionLabel">
                 <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="8.5" cy="10.5" r="1.5"/><path d="M21 16l-5-4-6 6"/></svg>
-                Референсы и музыка
+                <span id="photoLabelText">Референс-фото и музыка</span>
               </span>
-              <span class="hint-pill">Drag &amp; Drop · Ctrl+V</span>
+              <span class="hint-pill">Drop · Ctrl+V</span>
             </div>
 
             <label class="drop" id="videoPhotoDrop" for="videoPhotos">
@@ -81,44 +98,76 @@
                 <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
               </div>
               <div class="drop-text">
-                <strong>Добавить фото-кадры</strong>
-                <small>Перетащи с ПК, вставь Ctrl+V или выбери · JPG, PNG, WEBP</small>
+                <strong id="photoDropTitle">Добавить фото-кадры</strong>
+                <small id="photoDropSub">Перетащи с ПК, Ctrl+V или выбери · JPG, PNG, WEBP</small>
               </div>
             </label>
             <input id="videoPhotos" type="file" accept="image/*" multiple>
             <div class="thumbs" id="videoThumbs"></div>
 
-            <div style="height:10px"></div>
+            <!-- End Frame slot (shown for Kling 3.0 & Seedance 2.0) -->
+            <div class="end-frame-wrap" id="endFrameWrap">
+              <label class="drop" id="endPhotoDrop" for="endPhotoInput">
+                <div class="drop-icon">
+                  <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                </div>
+                <div class="drop-text">
+                  <strong>Конечный кадр — End Frame (опц.)</strong>
+                  <small>Задай финальный кадр — модель сделает кинопереход А → Б</small>
+                </div>
+              </label>
+              <input id="endPhotoInput" type="file" accept="image/*">
+              <div class="end-frame-preview" id="endFramePreview"></div>
+            </div>
 
-            <label class="drop" id="videoAudioDrop" for="videoAudios">
-              <div class="drop-icon">
-                <svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>
-              </div>
-              <div class="drop-text">
-                <strong>Добавить трек / аудио (опционально)</strong>
-                <small>MP3 или WAV · с предпрослушиванием перед рендером</small>
-              </div>
-            </label>
-            <input id="videoAudios" type="file" accept="audio/*" multiple>
-            <div class="audio-list" id="videoAudioList"></div>
+            <!-- Music / Audio Reference (shown for HappyWan) -->
+            <div id="audioRefWrap" style="margin-top:10px">
+              <label class="drop" id="videoAudioDrop" for="videoAudios">
+                <div class="drop-icon">
+                  <svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>
+                </div>
+                <div class="drop-text">
+                  <strong>Добавить музыку / трек (опционально)</strong>
+                  <small>MP3, WAV, M4A, OGG, FLAC, AAC · авто-конвертация + волна</small>
+                </div>
+              </label>
+              <input id="videoAudios" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.opus,.flac,.wma,.aiff,.aif,.webm,.mp4" multiple>
+              <div class="audio-list" id="videoAudioList"></div>
+            </div>
           </section>
 
+          <!-- Prompt, Camera Deck, Director & Render Params Card -->
           <section class="card">
             <div class="sec-head">
               <label class="label" for="videoPrompt">
                 <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h12M4 18h9"/></svg>
-                Сценарий и камера
+                Сценарий сцены
               </label>
               <span class="hint-pill" id="videoPromptCount">0 / 20000</span>
             </div>
 
-            <div class="prompt-box">
-              <textarea id="videoPrompt" maxlength="20000"
-                placeholder="Опиши сцену на русском или английском — например: неон ночного Токио, медленный наезд камеры, герой поворачивается к объективу…"></textarea>
+            <textarea id="videoPrompt" maxlength="20000"
+              placeholder="Опиши сцену, свет, действие и атмосферу — на русском или английском…"></textarea>
+
+            <!-- Higgsfield-Style Camera Motion Presets -->
+            <div class="field" style="margin-top:10px">
+              <label>Движение камеры (вшивается в видео)</label>
+              <div class="camera-deck" id="cameraDeck">
+                <button type="button" class="cam-btn active" data-cam="">✦ Авто</button>
+                <button type="button" class="cam-btn" data-cam="dolly_in">↗ Dolly In</button>
+                <button type="button" class="cam-btn" data-cam="orbit_360">↻ Orbit 360°</button>
+                <button type="button" class="cam-btn" data-cam="fpv_drone">✈ FPV Drone</button>
+                <button type="button" class="cam-btn" data-cam="crash_zoom">⚡ Crash Zoom</button>
+                <button type="button" class="cam-btn" data-cam="crane_up">⬆ Crane Up</button>
+                <button type="button" class="cam-btn" data-cam="handheld">🎥 Handheld</button>
+                <button type="button" class="cam-btn" data-cam="bullet_time">⏱ Bullet Time</button>
+                <button type="button" class="cam-btn" data-cam="tracking_side">↔ Side Track</button>
+              </div>
             </div>
 
             <!-- AI Director (Gemini) -->
             <div class="director-bar">
+              <span class="director-label">AI-режиссёр Gemini · стиль переписывания промпта</span>
               <div class="style-chips" data-style-group="video">
                 <button type="button" class="chip active" data-style="cinematic">🎥 Кино</button>
                 <button type="button" class="chip" data-style="music_video">🎵 Клип</button>
@@ -127,7 +176,7 @@
                 <button type="button" class="chip" data-style="surreal">🌀 Сюрреал</button>
               </div>
               <div class="director-actions">
-                <button type="button" class="btn-ai" id="aiEnhanceVideo">✨ Улучшить промпт (Gemini)</button>
+                <button type="button" class="btn-ai" id="aiEnhanceVideo">✨ Улучшить промпт</button>
                 <button type="button" class="btn-ai ghost" id="aiIdeasVideo">💡 3 идеи</button>
                 <button type="button" class="btn-ai ghost" id="undoVideoPrompt" style="display:none">↩ Вернуть</button>
               </div>
@@ -141,12 +190,12 @@
                 <span class="slider-value"><span id="durVal">5</span><small>сек</small></span>
               </div>
               <input id="duration" type="range" min="2" max="45" step="1" value="5">
-              <div class="slider-ticks"><span>2с</span><span>10с</span><span>20с</span><span>30с</span><span>45с</span></div>
+              <div class="slider-ticks" id="durTicks"><span>2с</span><span>10с</span><span>20с</span><span>30с</span><span>45с</span></div>
             </div>
 
             <div class="grid-2">
               <div class="field">
-                <label>Разрешение</label>
+                <label>Качество</label>
                 <div class="seg-pills" id="resPills">
                   <button type="button" class="seg-pill" data-res="480P">480P</button>
                   <button type="button" class="seg-pill active" data-res="720P">720P</button>
@@ -154,7 +203,7 @@
                 </div>
               </div>
               <div class="field">
-                <label>Аудиодорожка</label>
+                <label>Встроенный звук</label>
                 <label class="toggle" for="audioOut">
                   <span>🔊 Звук</span>
                   <span class="switch">
@@ -165,19 +214,33 @@
               </div>
             </div>
 
+            <div class="field" style="margin-top:11px">
+              <label>Соотношение сторон</label>
+              <div class="ratio-grid" id="videoRatioPills">
+                <button type="button" class="ratio-btn active" data-vratio="adaptive"><span class="rbox r-auto"></span><span>Авто</span></button>
+                <button type="button" class="ratio-btn" data-vratio="9:16"><span class="rbox r-9-16"></span><span>9:16</span></button>
+                <button type="button" class="ratio-btn" data-vratio="16:9"><span class="rbox r-16-9"></span><span>16:9</span></button>
+                <button type="button" class="ratio-btn" data-vratio="1:1"><span class="rbox r-1-1"></span><span>1:1</span></button>
+                <button type="button" class="ratio-btn" data-vratio="3:4"><span class="rbox r-3-4"></span><span>3:4</span></button>
+                <button type="button" class="ratio-btn" data-vratio="4:3"><span class="rbox r-4-3"></span><span>4:3</span></button>
+                <button type="button" class="ratio-btn" data-vratio="21:9"><span class="rbox r-21-9"></span><span>21:9</span></button>
+              </div>
+            </div>
+
             <div class="price-bar">
-              <span>Примерная стоимость рендера</span>
+              <span id="videoPriceLabel">Примерная стоимость (HappyWan)</span>
               <b id="videoPriceLine">$0.70</b>
             </div>
 
             <button class="btn-primary" id="startVideoBtn">
               <svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
-              Создать видео (HappyWan)
+              <span id="startVideoText">Создать видео (HappyWan)</span>
             </button>
+            <div class="inline-gen" id="videoInlineStatus"></div>
           </section>
         </div>
 
-        <!-- PANE 2: IMAGE STUDIO (Nano Banana) -->
+        <!-- PANE 2: NANO BANANA IMAGE STUDIO -->
         <div class="pane" id="paneImage">
           <section class="card">
             <div class="sec-head">
@@ -194,7 +257,7 @@
               </div>
               <div class="drop-text">
                 <strong>Загрузить фото для редактирования / стиля</strong>
-                <small>Оставь пустым для генерации с нуля или кинь фото для апгрейда</small>
+                <small>Оставь пустым для генерации с нуля или перетащи фото сюда</small>
               </div>
             </label>
             <input id="nanoPhotos" type="file" accept="image/*" multiple>
@@ -211,9 +274,10 @@
             </div>
 
             <textarea id="nanoPrompt" maxlength="20000"
-              placeholder="Опиши кадр или правку: например, смени фон на неоновый пентхаус под дождём, киношный свет 35mm, сохрани лицо…"></textarea>
+              placeholder="Опиши кадр или правку: например, неоновый пентхаус под дождём, киношный свет 35mm, сохрани внешность…"></textarea>
 
             <div class="director-bar">
+              <span class="director-label">AI-режиссёр Gemini · фото-стиль</span>
               <div class="style-chips" data-style-group="image">
                 <button type="button" class="chip active" data-style="cinematic">🎥 Кино</button>
                 <button type="button" class="chip" data-style="commercial">💎 Студия</button>
@@ -222,7 +286,7 @@
                 <button type="button" class="chip" data-style="surreal">🌀 Арт</button>
               </div>
               <div class="director-actions">
-                <button type="button" class="btn-ai" id="aiEnhanceImage">✨ Улучшить промпт (Gemini)</button>
+                <button type="button" class="btn-ai" id="aiEnhanceImage">✨ Улучшить промпт</button>
                 <button type="button" class="btn-ai ghost" id="undoImagePrompt" style="display:none">↩ Вернуть</button>
               </div>
               <div class="director-tip" id="imageDirectorTip"></div>
@@ -230,7 +294,7 @@
 
             <div class="grid-2">
               <div class="field">
-                <label>Движок</label>
+                <label>Версия</label>
                 <div class="seg-pills" id="nanoTierPills">
                   <button type="button" class="seg-pill active" data-tier="standard">Flash</button>
                   <button type="button" class="seg-pill" data-tier="pro">Pro ✨</button>
@@ -253,25 +317,25 @@
                   <option value="auto">Авто</option>
                   <option value="16:9" selected>16:9 · Кино / YouTube</option>
                   <option value="9:16">9:16 · Reels / Shorts</option>
-                  <option value="1:1">1:1 · Квадрат / Обложка</option>
+                  <option value="1:1">1:1 · Квадрат</option>
                   <option value="4:5">4:5 · Пост</option>
                   <option value="3:4">3:4 · Портрет</option>
                   <option value="4:3">4:3 · Классика</option>
-                  <option value="21:9">21:9 · Широкий экран</option>
+                  <option value="21:9">21:9 · Широкий</option>
                 </select>
               </div>
               <div class="field">
                 <label for="nanoProvider">Провайдер API</label>
                 <select id="nanoProvider">
                   <option value="auto" selected>Авто (Gemini → fal.ai)</option>
-                  <option value="gemini">Google Gemini API</option>
                   <option value="fal">fal.ai Nano Banana</option>
+                  <option value="gemini">Google Gemini API</option>
                 </select>
               </div>
             </div>
 
             <div class="price-bar">
-              <span>Оценка за кадр (можно сразу в HappyWan)</span>
+              <span>Оценка за кадр (можно сразу в видео)</span>
               <b id="nanoPriceLine">~$0.04</b>
             </div>
 
@@ -279,32 +343,74 @@
               <svg viewBox="0 0 24 24"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/></svg>
               Сгенерировать в Nano Banana
             </button>
+            <div class="inline-gen" id="nanoInlineStatus"></div>
           </section>
         </div>
       </aside>
 
-      <!-- Right: Live Queue & Media Vault -->
+      <!-- Right: Cinema Stage + Live Queue + Stitcher + Vault -->
       <main class="vault-col">
+        <!-- Cinema Hero Stage (Desktop Theater Player + 4K Before/After Compare) -->
+        <section class="cinema-stage" id="cinemaStage">
+          <div class="stage-screen" id="stageScreen"></div>
+          <div class="stage-footer">
+            <div class="stage-title-row">
+              <div class="badge-group" id="stageBadges"></div>
+              <div class="lb-versions" id="stageVersions"></div>
+            </div>
+            <div class="stage-prompt" id="stagePrompt"></div>
+            <div class="stage-toolbar" id="stageActions"></div>
+          </div>
+        </section>
+
+        <!-- Active Jobs Queue -->
         <div class="active-queue" id="activeQueue"></div>
 
+        <!-- Mini-Montage Stitcher Drawer -->
+        <section class="stitch-drawer" id="stitchDrawer">
+          <div class="sec-head" style="margin:0">
+            <span class="label">✂️ Мини-монтаж — кликай по готовым видео в порядке сцен</span>
+            <button type="button" class="btn-xs" id="stitchCancelBtn">Закрыть</button>
+          </div>
+          <div class="stitch-chips" id="stitchChips"></div>
+          <div class="stitch-row">
+            <input type="text" id="stitchTitle" placeholder="Название клипа (например, Клип Токио)" style="flex:1;min-width:160px;padding:8px 11px">
+            <select id="stitchRatio" style="width:110px;padding:8px">
+              <option value="16:9">16:9</option>
+              <option value="9:16">9:16</option>
+              <option value="1:1">1:1</option>
+            </select>
+            <label class="btn-xs gold" for="stitchMusicInput" style="padding:8px 11px">
+              🎵 <span id="stitchMusicLabel">Музыка (опц.)</span>
+            </label>
+            <input id="stitchMusicInput" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac">
+            <button type="button" class="btn-xs green" id="stitchRunBtn" style="padding:9px 14px">🎬 Склеить MP4 (бесплатно)</button>
+          </div>
+        </section>
+
+        <!-- Vault Toolbar -->
         <div class="vault-bar">
           <div class="filter-tabs" id="filterTabs">
             <button class="ftab active" data-filter="all">Все <span class="cnt" id="cntAll">0</span></button>
             <button class="ftab" data-filter="video">🎬 Видео <span class="cnt" id="cntVideo">0</span></button>
             <button class="ftab" data-filter="image">🍌 Фото <span class="cnt" id="cntImage">0</span></button>
             <button class="ftab" data-filter="upscaled">✨ 4K <span class="cnt" id="cntUp">0</span></button>
-            <button class="ftab" data-filter="fav">⭐ Избранное <span class="cnt" id="cntFav">0</span></button>
+            <button class="ftab" data-filter="fav">⭐ <span class="cnt" id="cntFav">0</span></button>
           </div>
-          <div class="search-wrap">
-            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-            <input type="search" id="searchInput" placeholder="Поиск по промпту…">
+          <div class="vault-tools">
+            <button type="button" class="btn-xs green" id="toggleStitchBtn" title="Склеить несколько видео + музыку в один клип">✂️ Склеить</button>
+            <div class="search-wrap">
+              <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+              <input type="search" id="searchInput" placeholder="Поиск…">
+            </div>
           </div>
         </div>
 
+        <!-- Gallery Grid -->
         <div class="gallery-grid" id="galleryGrid">
           <div class="empty-vault">
-            <h3>Загружаем медиатеку…</h3>
-            <p>Готовые видео HappyWan, 4K-апскейлы и кадры Nano Banana появятся здесь.</p>
+            <h3>Загружаем киностудию…</h3>
+            <p>Готовые видео, 4K-апскейлы и кадры Nano Banana появятся здесь.</p>
           </div>
         </div>
       </main>
@@ -317,7 +423,7 @@
       <svg viewBox="0 0 24 24"><rect x="2" y="5" width="15" height="14" rx="2.5"/><path d="M17 10l5-3v10l-5-3z"/></svg>
       <span>Видео</span>
     </button>
-    <button class="dock-btn banana" id="dockImage" data-dock="image">
+    <button class="dock-btn" id="dockImage" data-dock="image">
       <svg viewBox="0 0 24 24"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/></svg>
       <span>Nano Banana</span>
     </button>
@@ -357,12 +463,12 @@
       <div class="logo-mark">
         <svg viewBox="0 0 24 24"><path d="M12 2.8l2.3 5.5 5.7 1.7-4.6 3.5 1.5 5.9L12 16.2l-4.9 3.2 1.5-5.9L4 10l5.7-1.7z"/></svg>
       </div>
-      <h2>Вход в Lilmonako Studio</h2>
-      <p>Работай прямо с компьютера с перетаскиванием файлов, <code>Ctrl+V</code> и полноэкранной галереей.</p>
+      <h2>Lilmonako Cinema Studio 3.0</h2>
+      <p>Работай с ПК с перетаскиванием файлов, <code>Ctrl+V</code>, Kling, Seedance, HappyWan и кино-сценой.</p>
       <div class="login-steps">
-        <div>1. Открой своего Telegram-бота <span id="loginBotLink"></span></div>
+        <div>1. Открой Telegram-бота <span id="loginBotLink"></span></div>
         <div>2. Отправь команду <code>/web</code></div>
-        <div>3. Перейди по ссылке из бота или введи 6-значный код ниже:</div>
+        <div>3. Перейди по ссылке или введи 6-значный код:</div>
       </div>
       <input type="text" inputmode="numeric" maxlength="7" id="loginCodeInput" class="code-input" placeholder="000 000" autocomplete="one-time-code">
       <div class="login-err" id="loginErr"></div>
@@ -371,6 +477,6 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script src="/static/app.js?v=2"></script>
+  <script src="/static/app.js?v=4"></script>
 </body>
 </html>
