@@ -220,6 +220,21 @@ CAMERA_TRANSITIONS = {
     "fade": "briefly dipping through shadow before revealing",
 }
 
+CAMERA_LENSES = {
+    "": "",
+    "24mm": "shot on wide 24mm anamorphic cinema lens with dramatic spatial depth",
+    "35mm": "shot on classic 35mm anamorphic film lens with organic bokeh",
+    "50mm": "shot on 50mm prime lens with natural human perspective and creamy separation",
+    "85mm": "shot on 85mm telephoto portrait lens with shallow compressed depth of field",
+    "macro": "shot on ultra-sharp cinema macro lens revealing tactile micro-textures",
+}
+
+CAMERA_PACES = {
+    "slow": "deliberate, hypnotic, unhurried camera pace",
+    "cinematic": "balanced, fluid theatrical camera rhythm",
+    "dynamic": "energetic, high-momentum music-video camera pace",
+}
+
 COLOR_LUTS = {
     "none":        {"b": 0.0,   "c": 1.0,  "s": 1.0,  "warm": 0,   "tint": 0,   "vig": 0,  "rs": 0.0,  "bs": 0.0,  "rh": 0.0,  "bh": 0.0,  "gm": 0.0},
     "kodak2383":   {"b": 0.01,  "c": 1.14, "s": 1.08, "warm": 14,  "tint": 4,   "vig": 22, "rs": -0.04,"bs": 0.06, "rh": 0.08, "bh": -0.04,"gm": 0.02},
@@ -1029,6 +1044,30 @@ def probe_audio_duration(path: Path) -> float | None:
     return probe_media_duration(path)
 
 
+def probe_video_dimensions(path: Path) -> tuple[int, int]:
+    ffprobe = shutil.which("ffprobe")
+    if ffprobe:
+        try:
+            res = subprocess.run(
+                [
+                    ffprobe, "-v", "error",
+                    "-select_streams", "v:0",
+                    "-show_entries", "stream=width,height",
+                    "-of", "csv=s=x:p=0",
+                    str(path),
+                ],
+                capture_output=True, text=True, timeout=15,
+            )
+            if res.returncode == 0 and "x" in res.stdout:
+                w_s, h_s = res.stdout.strip().splitlines()[0].split("x", 1)
+                w, h = int(w_s), int(h_s)
+                if w > 0 and h > 0:
+                    return (w // 2 * 2, h // 2 * 2)
+        except Exception:
+            pass
+    return (1280, 720)
+
+
 def _has_audio_stream(path: Path) -> bool:
     ffprobe = shutil.which("ffprobe")
     if not ffprobe:
@@ -1130,6 +1169,8 @@ def _render_edited_video_sync(
     audio_volume: float,
     audio_fade: bool,
     sfx_items: list[tuple[Path, float, float]] | None = None,
+    overlay_items: list[dict] | None = None,
+    audio_items: list[dict] | None = None,
 ) -> float:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
@@ -1152,6 +1193,18 @@ def _render_edited_video_sync(
     spd = max(0.5, min(2.0, speed))
     final_dur = max(0.3, raw_clip_dur / spd)
 
+    dims = {
+        "16:9": (1280, 720),
+        "9:16": (720, 1280),
+        "1:1": (1080, 1080),
+        "4:3": (1280, 960),
+        "3:4": (960, 1280),
+    }
+    if ratio in dims:
+        base_w, base_h = dims[ratio]
+    else:
+        base_w, base_h = probe_video_dimensions(src_video)
+
     # Combine LUT base + user fine-tune adjustments
     base = COLOR_LUTS.get(lut, COLOR_LUTS["none"])
     b = max(-0.45, min(0.45, base["b"] + brightness + shadows * 0.08 + highlights * 0.06))
@@ -1165,19 +1218,11 @@ def _render_edited_video_sync(
     vf_parts: list[str] = []
     if abs(spd - 1.0) > 0.01:
         vf_parts.append(f"setpts=PTS/{spd:.3f}")
-
-    dims = {
-        "16:9": (1280, 720),
-        "9:16": (720, 1280),
-        "1:1": (1080, 1080),
-        "4:3": (1280, 960),
-        "3:4": (960, 1280),
-    }
     if ratio in dims:
-        w, h = dims[ratio]
-        vf_parts.append(f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}")
+        vf_parts.append(f"scale={base_w}:{base_h}:force_original_aspect_ratio=increase,crop={base_w}:{base_h}")
     else:
-        vf_parts.append("scale=trunc(iw/2)*2:trunc(ih/2)*2")
+        vf_parts.append(f"scale={base_w}:{base_h}")
+    vf_parts.append("fps=24")
 
     if abs(b) > 0.005 or abs(c - 1.0) > 0.01 or abs(s - 1.0) > 0.01:
         vf_parts.append(f"eq=brightness={b:.3f}:contrast={c:.3f}:saturation={s:.3f}")
@@ -1197,17 +1242,28 @@ def _render_edited_video_sync(
         angle = 0.25 + (total_vig / 100.0) * 1.15
         vf_parts.append(f"vignette=angle={angle:.3f}")
 
-    vf_parts.append("format=yuv420p")
     vf_chain = ",".join(vf_parts)
 
     has_orig_audio = _has_audio_stream(src_video)
     use_orig_audio = has_orig_audio and video_volume > 0.01
     use_ext_audio = audio_path is not None and audio_path.is_file() and audio_volume > 0.01
+
+    valid_overlays = [
+        ov for ov in (overlay_items or [])
+        if isinstance(ov.get("path"), Path) and ov["path"].is_file() and float(ov.get("start", 0.0)) < final_dur
+    ][:6]
+
     valid_sfx = [
         (p, max(0.0, float(t)), max(0.05, min(2.0, float(v))))
         for (p, t, v) in (sfx_items or [])
         if p and p.is_file() and float(t) < final_dur
-    ][:16]
+    ][:20]
+
+    valid_audio_tracks = [
+        at for at in (audio_items or [])
+        if isinstance(at.get("path"), Path) and at["path"].is_file()
+        and float(at.get("time", 0.0)) < final_dur and float(at.get("volume", 1.0)) > 0.01
+    ][:24]
 
     multi_seg = len(clean_segs) > 1
     cmd = [ffmpeg, "-y", "-v", "error"]
@@ -1218,6 +1274,19 @@ def _render_edited_video_sync(
         cmd += ["-ss", f"{st0:.3f}", "-t", f"{en0 - st0:.3f}", "-i", str(src_video)]
 
     next_idx = 1
+    ov_inputs: list[tuple[int, dict, float, float]] = []
+    for ov in valid_overlays:
+        ov_p: Path = ov["path"]
+        ov_orig_d = probe_media_duration(ov_p) or 4.0
+        ov_ts = max(0.0, min(float(ov.get("trim_start", 0.0)), max(0.0, ov_orig_d - 0.1)))
+        raw_te = float(ov.get("trim_end", 0.0))
+        ov_te = ov_orig_d if raw_te <= ov_ts else min(raw_te, ov_orig_d)
+        ov_start = max(0.0, float(ov.get("start", 0.0)))
+        ov_dur = max(0.2, min(ov_te - ov_ts, final_dur - ov_start))
+        cmd += ["-ss", f"{ov_ts:.3f}", "-t", f"{ov_dur:.3f}", "-i", str(ov_p)]
+        ov_inputs.append((next_idx, ov, ov_start, ov_dur))
+        next_idx += 1
+
     music_idx: int | None = None
     if use_ext_audio:
         a_off = max(0.0, audio_offset)
@@ -1229,6 +1298,17 @@ def _render_edited_video_sync(
     for spath, stime, svol in valid_sfx:
         cmd += ["-i", str(spath)]
         sfx_inputs.append((next_idx, stime, svol))
+        next_idx += 1
+
+    multi_audio_inputs: list[tuple[int, dict]] = []
+    for at in valid_audio_tracks:
+        a_off = max(0.0, float(at.get("offset", 0.0)))
+        a_rem = max(0.2, final_dur - max(0.0, float(at.get("time", 0.0))))
+        if a_off > 0.02:
+            cmd += ["-ss", f"{a_off:.3f}", "-t", f"{a_rem:.3f}", "-i", str(at["path"])]
+        else:
+            cmd += ["-i", str(at["path"])]
+        multi_audio_inputs.append((next_idx, at))
         next_idx += 1
 
     filter_parts: list[str] = []
@@ -1244,12 +1324,86 @@ def _render_edited_video_sync(
         else:
             cat_in = "".join(f"[vs{i}]" for i in range(k))
             filter_parts.append(f"{cat_in}concat=n={k}:v=1:a=0[vcut]")
-        filter_parts.append(f"[vcut]{vf_chain}[vout]")
+        filter_parts.append(f"[vcut]{vf_chain}[vcur0]")
         orig_a_src = "[acut]"
     else:
-        filter_parts.append(f"[0:v]{vf_chain}[vout]")
+        filter_parts.append(f"[0:v]{vf_chain}[vcur0]")
         orig_a_src = "[0:a]"
 
+    # Multi-layer Video Compositing (Track V2+ overlays on top of V1!)
+    cur_v = "[vcur0]"
+    half_h = (base_h // 2) // 2 * 2
+    half_w = (base_w // 2) // 2 * 2
+    for n_ov, (ov_idx, ov, ov_start, ov_dur) in enumerate(ov_inputs):
+        mode = str(ov.get("mode") or "pip").lower()
+        opacity = max(0.05, min(1.0, float(ov.get("opacity", 1.0))))
+        scale_val = max(0.15, min(1.0, float(ov.get("scale", 0.38))))
+        px = max(0.0, min(1.0, float(ov.get("x", 0.65))))
+        py = max(0.0, min(1.0, float(ov.get("y", 0.08))))
+        end_t = min(final_dur, ov_start + ov_dur)
+        next_v = f"[vcur{n_ov + 1}]"
+
+        if mode in ("screen", "overlay", "lighten"):
+            bmode = "addition" if mode == "lighten" else mode
+            tail_pad = max(0.2, final_dur - end_t + 0.5)
+            filter_parts.append(f"{cur_v}format=yuv420p[vb{n_ov}]")
+            filter_parts.append(
+                f"[{ov_idx}:v]scale={base_w}:{base_h}:force_original_aspect_ratio=increase,"
+                f"crop={base_w}:{base_h},fps=24,format=yuv420p,setpts=PTS-STARTPTS,"
+                f"tpad=start_duration={ov_start:.3f}:start_mode=add:stop_duration={tail_pad:.3f}:stop_mode=add:color=black[ovf{n_ov}]"
+            )
+            filter_parts.append(
+                f"[vb{n_ov}][ovf{n_ov}]blend=all_mode={bmode}:all_opacity={opacity:.2f}:"
+                f"enable='between(t,{ov_start:.3f},{end_t:.3f})':shortest=1{next_v}"
+            )
+        elif mode == "split_v":
+            y_pos = 0 if py < 0.5 else half_h
+            filter_parts.append(
+                f"[{ov_idx}:v]scale={base_w}:{half_h}:force_original_aspect_ratio=increase,"
+                f"crop={base_w}:{half_h},fps=24,format=rgba,colorchannelmixer=aa={opacity:.2f},"
+                f"setpts=PTS-STARTPTS+{ov_start:.3f}/TB[ovf{n_ov}]"
+            )
+            filter_parts.append(
+                f"{cur_v}[ovf{n_ov}]overlay=x=0:y={y_pos}:"
+                f"enable='between(t,{ov_start:.3f},{end_t:.3f})':eof_action=pass{next_v}"
+            )
+        elif mode == "split_h":
+            x_pos = 0 if px < 0.5 else half_w
+            filter_parts.append(
+                f"[{ov_idx}:v]scale={half_w}:{base_h}:force_original_aspect_ratio=increase,"
+                f"crop={half_w}:{base_h},fps=24,format=rgba,colorchannelmixer=aa={opacity:.2f},"
+                f"setpts=PTS-STARTPTS+{ov_start:.3f}/TB[ovf{n_ov}]"
+            )
+            filter_parts.append(
+                f"{cur_v}[ovf{n_ov}]overlay=x={x_pos}:y=0:"
+                f"enable='between(t,{ov_start:.3f},{end_t:.3f})':eof_action=pass{next_v}"
+            )
+        elif mode == "full":
+            filter_parts.append(
+                f"[{ov_idx}:v]scale={base_w}:{base_h}:force_original_aspect_ratio=increase,"
+                f"crop={base_w}:{base_h},fps=24,format=rgba,colorchannelmixer=aa={opacity:.2f},"
+                f"setpts=PTS-STARTPTS+{ov_start:.3f}/TB[ovf{n_ov}]"
+            )
+            filter_parts.append(
+                f"{cur_v}[ovf{n_ov}]overlay=x=0:y=0:"
+                f"enable='between(t,{ov_start:.3f},{end_t:.3f})':eof_action=pass{next_v}"
+            )
+        else:
+            # pip
+            ow = max(64, int(round(base_w * scale_val)) // 2 * 2)
+            filter_parts.append(
+                f"[{ov_idx}:v]scale={ow}:-2,fps=24,format=rgba,colorchannelmixer=aa={opacity:.2f},"
+                f"setpts=PTS-STARTPTS+{ov_start:.3f}/TB[ovf{n_ov}]"
+            )
+            filter_parts.append(
+                f"{cur_v}[ovf{n_ov}]overlay=x={px:.3f}*(W-w):y={py:.3f}*(H-h):"
+                f"enable='between(t,{ov_start:.3f},{end_t:.3f})':eof_action=pass{next_v}"
+            )
+        cur_v = next_v
+
+    filter_parts.append(f"{cur_v}format=yuv420p[vout]")
+
+    # Multi-Track Audio Mixing Bus (V1 + V2 audio + legacy music/SFX + dynamic multi-lane audio_tracks!)
     mix_labels: list[str] = []
     fade_out_st = max(0.0, final_dur - 0.9)
     fade_expr = f",afade=t=in:st=0:d=0.4,afade=t=out:st={fade_out_st:.2f}:d=0.9" if (audio_fade and final_dur > 1.6) else ""
@@ -1258,11 +1412,23 @@ def _render_edited_video_sync(
         af = f"aformat=sample_rates=44100:channel_layouts=stereo,volume={video_volume:.2f}"
         if abs(spd - 1.0) > 0.01:
             af += f",{_build_atempo_chain(spd)}"
-        if not use_ext_audio and not sfx_inputs:
+        if not use_ext_audio and not sfx_inputs and not multi_audio_inputs:
             af += fade_expr
         af += f",apad,atrim=0:{final_dur:.3f}"
         filter_parts.append(f"{orig_a_src}{af}[a_orig]")
         mix_labels.append("[a_orig]")
+
+    for n_ov, (ov_idx, ov, ov_start, ov_dur) in enumerate(ov_inputs):
+        ov_vol = float(ov.get("volume", 0.0))
+        if ov_vol > 0.01 and _has_audio_stream(ov["path"]):
+            ms = max(0, int(round(ov_start * 1000)))
+            delay_f = f",adelay={ms}|{ms}" if ms > 5 else ""
+            lbl = f"[a_ov_{n_ov}]"
+            filter_parts.append(
+                f"[{ov_idx}:a]aformat=sample_rates=44100:channel_layouts=stereo,"
+                f"volume={ov_vol:.2f}{delay_f},apad,atrim=0:{final_dur:.3f}{lbl}"
+            )
+            mix_labels.append(lbl)
 
     if use_ext_audio and music_idx is not None:
         m_ms = max(0, int(round(max(0.0, music_delay) * 1000)))
@@ -1277,6 +1443,21 @@ def _render_edited_video_sync(
         af = f"aformat=sample_rates=44100:channel_layouts=stereo,volume={s_vol:.2f}{delay_f},apad,atrim=0:{final_dur:.3f}"
         lbl = f"[a_sfx_{s_n}]"
         filter_parts.append(f"[{s_idx}:a]{af}{lbl}")
+        mix_labels.append(lbl)
+
+    for a_n, (a_idx, at) in enumerate(multi_audio_inputs):
+        a_time = max(0.0, float(at.get("time", 0.0)))
+        a_vol = max(0.05, min(2.0, float(at.get("volume", 1.0))))
+        a_fade_flag = bool(at.get("fade", False))
+        ms = max(0, int(round(a_time * 1000)))
+        delay_f = f",adelay={ms}|{ms}" if ms > 5 else ""
+        rem_d = max(0.2, final_dur - a_time)
+        f_sub = f",afade=t=in:st=0:d=0.35,afade=t=out:st={max(0.0, rem_d - 0.8):.2f}:d=0.8" if (a_fade_flag and rem_d > 1.5) else ""
+        lbl = f"[a_trk_{a_n}]"
+        filter_parts.append(
+            f"[{a_idx}:a]aformat=sample_rates=44100:channel_layouts=stereo,"
+            f"volume={a_vol:.2f}{f_sub}{delay_f},apad,atrim=0:{final_dur:.3f}{lbl}"
+        )
         mix_labels.append(lbl)
 
     audio_map = None
@@ -1304,7 +1485,7 @@ def _render_edited_video_sync(
 
     res = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
     if res.returncode != 0 or not out_mp4.is_file() or out_mp4.stat().st_size == 0:
-        raise RuntimeError(f"Ошибка рендера монтажа: {(res.stderr or '')[:280]}")
+        raise RuntimeError(f"Ошибка рендера монтажа: {(res.stderr or '')[:320]}")
     return probe_media_duration(out_mp4) or final_dur
 
 
@@ -1522,6 +1703,8 @@ def _fmt_ts(sec: float) -> str:
 def compose_prompt_with_camera(prompt: str, camera: str, camera_cues_raw: str = "[]") -> str:
     p = (prompt or "").strip()
     valid_cues: list[dict] = []
+    lens_code = ""
+    pace_code = ""
 
     try:
         cues = json.loads(camera_cues_raw or "[]")
@@ -1529,6 +1712,10 @@ def compose_prompt_with_camera(prompt: str, camera: str, camera_cues_raw: str = 
             for c in cues:
                 if not isinstance(c, dict):
                     continue
+                if c.get("lens") in CAMERA_LENSES and c.get("lens"):
+                    lens_code = str(c["lens"])
+                if c.get("pace") in CAMERA_PACES and c.get("pace"):
+                    pace_code = str(c["pace"])
                 mv = str(c.get("move") or "")
                 desc = CAMERA_PRESETS.get(mv, "")
                 if not desc:
@@ -1542,11 +1729,18 @@ def compose_prompt_with_camera(prompt: str, camera: str, camera_cues_raw: str = 
     except Exception:
         pass
 
+    opt_bits: list[str] = []
+    if lens_code and CAMERA_LENSES.get(lens_code):
+        opt_bits.append(CAMERA_LENSES[lens_code])
+    if pace_code and CAMERA_PACES.get(pace_code):
+        opt_bits.append(CAMERA_PACES[pace_code])
+    opt_prefix = (". ".join(x.capitalize() for x in opt_bits) + ". ") if opt_bits else ""
+
     cam_block = ""
     if len(valid_cues) == 1:
         c0 = valid_cues[0]
         cam_block = (
-            f"Cinematography ({c0['start']:g}s-{c0['end']:g}s): Execute a {c0['desc']}, "
+            f"Cinematography ({c0['start']:g}s-{c0['end']:g}s): {opt_prefix}Execute a {c0['desc']}, "
             "maintaining natural camera inertia, consistent lighting, and smooth motion."
         )
     elif len(valid_cues) >= 2:
@@ -1560,14 +1754,14 @@ def compose_prompt_with_camera(prompt: str, camera: str, camera_cues_raw: str = 
                 tr_phrase = CAMERA_TRANSITIONS.get(c["transition"], CAMERA_TRANSITIONS["smooth"])
                 parts.append(f"{tr_phrase} {span} a {c['desc']}")
         cam_block = (
-            "Cinematography & camera choreography: "
+            f"Cinematography & camera choreography: {opt_prefix}"
             + "; ".join(parts)
             + ". Maintain coherent subject identity, natural camera physics, and seamless visual continuity."
         )
-    elif camera:
-        desc = CAMERA_PRESETS.get(camera, "")
-        if desc:
-            cam_block = f"Cinematography: {desc}, with fluid natural camera movement."
+    elif camera and CAMERA_PRESETS.get(camera):
+        cam_block = f"Cinematography: {opt_prefix}{CAMERA_PRESETS[camera]}, with fluid natural camera movement."
+    elif opt_prefix:
+        cam_block = f"Cinematography: {opt_prefix.strip()}"
 
     if cam_block and p:
         return f"{p}\n\n{cam_block}"
@@ -2263,7 +2457,7 @@ def is_allowed(user_id: int) -> bool:
 
 def main_menu_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="Открыть Lilmonako Studio 5.0", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=50")),
+        InlineKeyboardButton(text="Открыть Lilmonako Studio 6.0", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=60")),
     ]])
 
 
@@ -2322,7 +2516,7 @@ async def on_web_app_data(message: Message):
 async def setup_menu(bot: Bot) -> None:
     try:
         await bot.set_chat_menu_button(
-            menu_button=MenuButtonWebApp(text="Студия", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=50"))
+            menu_button=MenuButtonWebApp(text="Студия", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=60"))
         )
     except Exception as exc:
         print("menu button setup failed:", exc)
@@ -2393,7 +2587,7 @@ async def lifespan(app: FastAPI):
 
 # ---------------------------------------------------------------- FastAPI
 
-app = FastAPI(title="Lilmonako Studio Pro 5.0", lifespan=lifespan)
+app = FastAPI(title="Lilmonako Studio Pro 6.0", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -2413,7 +2607,7 @@ async def health():
     gem_ok = bool(get_gemini_key())
     return {
         "ok": True,
-        "version": "5.0",
+        "version": "6.0",
         "happywan": bool(DASHSCOPE_API_KEY and WORKSPACE_ID),
         "kling": fal_ok,
         "seedance": fal_ok,
@@ -2858,7 +3052,7 @@ async def create_task(
     if len(prompt) > MAX_PROMPT_CHARS:
         raise HTTPException(400, f"Промпт длиннее {MAX_PROMPT_CHARS} символов")
 
-    # Validate camera_cues JSON (with transitions)
+    # Validate camera_cues JSON (with transitions, lens & pace)
     clean_cues: list[dict] = []
     try:
         parsed_cues = json.loads(camera_cues or "[]")
@@ -2870,7 +3064,12 @@ async def create_task(
                     tr = str(c.get("transition") or "smooth")
                     if tr not in CAMERA_TRANSITIONS:
                         tr = "smooth"
-                    clean_cues.append({"move": str(c["move"]), "start": round(st, 1), "end": round(en, 1), "transition": tr})
+                    item_c = {"move": str(c["move"]), "start": round(st, 1), "end": round(en, 1), "transition": tr}
+                    if c.get("lens") in CAMERA_LENSES and c.get("lens"):
+                        item_c["lens"] = str(c["lens"])
+                    if c.get("pace") in CAMERA_PACES and c.get("pace"):
+                        item_c["pace"] = str(c["pace"])
+                    clean_cues.append(item_c)
     except Exception:
         clean_cues = []
 
@@ -3152,8 +3351,12 @@ async def editor_render(
     audio_volume: float = Form(1.0),
     audio_fade: int = Form(1),
     sfx_tracks: str = Form("[]"),
+    overlay_tracks: str = Form("[]"),
+    audio_tracks: str = Form("[]"),
     video: UploadFile | None = File(default=None),
     audio: UploadFile | None = File(default=None),
+    overlay_videos: list[UploadFile] = File(default=[]),
+    extra_audios: list[UploadFile] = File(default=[]),
 ):
     uid = int(user["id"])
     new_id = os.urandom(16).hex()
@@ -3178,7 +3381,7 @@ async def editor_render(
     try:
         raw_sfx = json.loads(sfx_tracks or "[]")
         if isinstance(raw_sfx, list):
-            for s in raw_sfx[:16]:
+            for s in raw_sfx[:20]:
                 if not isinstance(s, dict):
                     continue
                 sp = resolve_sfx_path(uid, str(s.get("id") or ""))
@@ -3223,6 +3426,87 @@ async def editor_render(
                 tmp_audio = tmp_dir / f"track{asfx}"
                 tmp_audio.write_bytes(adata)
 
+        # Save uploaded overlay videos (for V2 layers)
+        uploaded_ov_paths: list[Path] = []
+        for idx_ov, up_v in enumerate(overlay_videos[:6]):
+            if up_v and (up_v.filename or up_v.size):
+                vdata = await up_v.read(MAX_FILE_BYTES + 1)
+                if vdata and len(vdata) <= MAX_FILE_BYTES:
+                    tmp_dir.mkdir(parents=True, exist_ok=True)
+                    vsfx = resolve_upload_suffix(up_v, "video") or ".mp4"
+                    vp = tmp_dir / f"ov_{idx_ov}{vsfx}"
+                    vp.write_bytes(vdata)
+                    uploaded_ov_paths.append(vp)
+
+        # Resolve overlay_tracks JSON
+        overlay_resolved: list[dict] = []
+        try:
+            raw_ov = json.loads(overlay_tracks or "[]")
+            if isinstance(raw_ov, list):
+                for ov in raw_ov[:6]:
+                    if not isinstance(ov, dict):
+                        continue
+                    ov_path: Path | None = None
+                    if ov.get("source_type") == "upload":
+                        u_idx = int(ov.get("upload_idx", -1))
+                        if 0 <= u_idx < len(uploaded_ov_paths):
+                            ov_path = uploaded_ov_paths[u_idx]
+                    elif ov.get("job_id"):
+                        ov_path = resolve_source_video(uid, str(ov["job_id"]))
+                    if ov_path and ov_path.is_file():
+                        overlay_resolved.append({
+                            "path": ov_path,
+                            "start": max(0.0, float(ov.get("start", 0.0))),
+                            "trim_start": max(0.0, float(ov.get("trim_start", 0.0))),
+                            "trim_end": max(0.0, float(ov.get("trim_end", 0.0))),
+                            "mode": str(ov.get("mode") or "pip"),
+                            "x": float(ov.get("x", 0.65)),
+                            "y": float(ov.get("y", 0.08)),
+                            "scale": float(ov.get("scale", 0.38)),
+                            "opacity": float(ov.get("opacity", 1.0)),
+                            "volume": float(ov.get("volume", 0.0)),
+                        })
+        except Exception:
+            overlay_resolved = []
+
+        # Save uploaded extra audio files (for dynamic multi-lane A1..A6)
+        uploaded_aud_paths: list[Path] = []
+        for idx_a, up_a in enumerate(extra_audios[:12]):
+            if up_a and (up_a.filename or up_a.size):
+                adata = await up_a.read(MAX_FILE_BYTES + 1)
+                if adata and len(adata) <= MAX_FILE_BYTES:
+                    tmp_dir.mkdir(parents=True, exist_ok=True)
+                    asfx = resolve_upload_suffix(up_a, "audio") or ".audio"
+                    ap = tmp_dir / f"ea_{idx_a}{asfx}"
+                    ap.write_bytes(adata)
+                    uploaded_aud_paths.append(ap)
+
+        # Resolve unified dynamic audio_tracks JSON
+        audio_resolved: list[dict] = []
+        try:
+            raw_at = json.loads(audio_tracks or "[]")
+            if isinstance(raw_at, list):
+                for at in raw_at[:24]:
+                    if not isinstance(at, dict):
+                        continue
+                    ap: Path | None = None
+                    if at.get("source_type") == "upload":
+                        u_idx = int(at.get("upload_idx", -1))
+                        if 0 <= u_idx < len(uploaded_aud_paths):
+                            ap = uploaded_aud_paths[u_idx]
+                    elif at.get("sfx_id"):
+                        ap = resolve_sfx_path(uid, str(at["sfx_id"]))
+                    if ap and ap.is_file():
+                        audio_resolved.append({
+                            "path": ap,
+                            "time": max(0.0, float(at.get("time", 0.0))),
+                            "offset": max(0.0, float(at.get("offset", 0.0))),
+                            "volume": max(0.0, min(2.0, float(at.get("volume", 1.0)))),
+                            "fade": bool(at.get("fade", False)),
+                        })
+        except Exception:
+            audio_resolved = []
+
         final_dur = await asyncio.to_thread(
             _render_edited_video_sync,
             src_path, out_file,
@@ -3230,7 +3514,7 @@ async def editor_render(
             lut if lut in COLOR_LUTS else "none",
             brightness, contrast, saturation, warmth, tint, shadows, highlights, vignette, grain,
             video_volume, tmp_audio, audio_offset, music_delay, audio_volume, bool(audio_fade),
-            sfx_resolved,
+            sfx_resolved, overlay_resolved, audio_resolved,
         )
     except HTTPException:
         out_file.unlink(missing_ok=True)
