@@ -1,25 +1,35 @@
-# Lilmonako AI Studio — Telegram Mini App
+# Lilmonako Studio Pro 4.0 — Apple Pro Edition
 
-Видео-генератор в Telegram: фото + музыка + промпт → видео (Alibaba HappyWan).
-Доступ — только для ID из списка ALLOWED_TELEGRAM_IDS.
+Личная AI-киностудия и монтажная для Telegram Mini App и компьютера (`/web` с растягиваемым интерфейсом, Drag & Drop, `Ctrl+V` и горячими клавишами):
+
+- **Мульти-движок видео с динамическим выбором режима генерации:**
+  - **Alibaba HappyWan Prime** — `Референс → Видео`, `Текст → Видео`, `Видео → Редакт`, `Продление видео` (до 45 сек, фото + музыка любых форматов через `ffmpeg`, 7 соотношений сторон).
+  - **Kling 3.0 Pro & O1** *(через `FAL_KEY`)* — `Кадр А → Б`, `Текст → Видео`, `Видео → Видео` (Kling O1 Edit), `Референс → Видео` (Kling O1 Reference).
+  - **ByteDance Seedance 2.0** *(через `FAL_KEY`)* — `Кадр А → Б`, `Текст → Видео`, `Референс → Видео` (фото + видео + аудио референсы).
+- **Живой 3D-конструктор камеры + таймлайн моментов:** 9 анимированных примеров движения камеры (`Dolly In`, `Dolly Out`, `Orbit 360`, `FPV Drone`, `Crash Zoom`, `Crane Up`, `Handheld`, `Bullet Time`, `Side Track`) с назначением точных секунд старта и окончания каждого движения.
+- **Встроенный видеомонтаж и цветокоррекция (бесплатно на сервере через `ffmpeg`):**
+  - Обрезка In/Out (`I` / `O`), смена скорости (`0.5x–2.0x`), кадрирование (`16:9`, `9:16`, `1:1`).
+  - Отдельная звуковая дорожка с визуальной волной, сдвигом старта музыки, раздельным микшером громкости и плавным Fade In/Out.
+  - 6 кино-LUT (`Kodak 2383`, `Teal & Orange`, `Noir B&W`, `Cyber Neon`, `Golden Hour`) + тонкие слайдеры (яркость, контраст, насыщенность, температура, виньетка) с живым превью в мониторе.
+  - Склейка 2–10 сцен из галереи в единый MP4 с общей музыкой и вырезка последнего кадра для продолжения сцены.
+- **Фото-студия Nano Banana:** генерация и редактирование фото через `GEMINI_API_KEY` и/или `FAL_KEY` + перенос в видео в 1 клик.
+- **AI-режиссёр Gemini + Облачные шаблоны промптов:** улучшение сценария, 3 концепта и сохранённые шаблоны между ПК и телефоном.
+- **4K Апскейл (fal.ai SeedVR2):** улучшение до `1080p` / `1440p` / `4K` + интерактивный слайдер сравнения **До / После**.
+- **Десктоп-режим (`/web`):** растягиваемая ширина панелей (сплиттер), сворачивание инспектора, `Ctrl+Enter`, `Space`, `I`, `O`, `Esc`.
+
+---
 
 ## Переменные окружения (Railway → Variables)
 
-| Имя                  | Значение                                   |
-|----------------------|--------------------------------------------|
-| BOT_TOKEN            | токен бота из BotFather                    |
-| ALLOWED_TELEGRAM_IDS | ID через запятую: 111111111,222222222      |
-| PUBLIC_URL           | https://твой-домен.up.railway.app          |
-| DASHSCOPE_API_KEY    | ключ Alibaba Model Studio (когда будет)    |
-| ALIBABA_WORKSPACE_ID | Workspace ID из Alibaba (когда будет)      |
-| ALIBABA_REGION       | ap-southeast-1                             |
-| HAPPYWAN_MODEL       | happywan-prime                             |
-
-## Railway
-
-1. New Project → Deploy from GitHub repo → этот репозиторий
-2. Settings → Networking → Generate Domain
-3. Settings → Deploy → Healthcheck Path: /health
-4. Volumes → Add Volume → Mount path: /data
-5. Variables → добавить все переменные выше
-6. Telegram → бот → кнопка «🎬 Студия» или /start
+| Имя | Для чего нужно |
+|---|---|
+| `BOT_TOKEN` | Токен бота из BotFather |
+| `ALLOWED_TELEGRAM_IDS` | Telegram ID через запятую |
+| `PUBLIC_URL` | `https://твой-домен.up.railway.app` |
+| `DASHSCOPE_API_KEY` | Alibaba HappyWan (видео до 45с + музыка) |
+| `ALIBABA_WORKSPACE_ID` | Workspace ID в Alibaba Model Studio |
+| `FAL_KEY` | Единый ключ для Kling 3.0 / O1, Seedance 2.0, Nano Banana и SeedVR2 4K |
+| `GEMINI_API_KEY` | Ключ Google AI Studio — включает AI-режиссёра Gemini и прямой Google Nano Banana |
+| `KLING_T2V_MODEL` / `KLING_I2V_MODEL` / `KLING_V2V_MODEL` / `KLING_R2V_MODEL` | *(опц.)* Переопределить модели Kling на fal.ai |
+| `SEEDANCE_T2V_MODEL` / `SEEDANCE_I2V_MODEL` / `SEEDANCE_R2V_MODEL` | *(опц.)* Переопределить модели Seedance на fal.ai |
+| `CLEANUP_AGE_DAYS` | `7` (избранное защищено от автоочистки) |
