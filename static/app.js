@@ -227,14 +227,12 @@
     videoRatio: 'adaptive',
     lastVideoJobId: null,
 
-    // Creative Lab
-    slotLocks: [false, false, false],
-    slotValues: [0, 0, 0],
-    slotSpinning: false,
-    bpmTaps: [],
-    bpmValue: 0,
-    paletteHexes: [],
-    paletteMood: '',
+    // Auto-Montage Studio
+    amItems: [],              // [{ uid, kind:'job'|'file', jobId, file, title, isImage }]
+    amMusic: null,
+    amPreset: 'reels',
+    amRatio: '9:16',
+    amDur: 0,
 
     // Nano Banana composer
     nanoPhotos: [],
@@ -537,7 +535,7 @@
   }
 
   function setMode(mode, switchToCreateOnMobile = true) {
-    if (!['video', 'image', 'montage', 'lab'].includes(mode)) return;
+    if (!['video', 'image', 'montage', 'auto'].includes(mode)) return;
     state.mode = mode;
     document.body.dataset.mode = mode;
     if (switchToCreateOnMobile) {
@@ -548,7 +546,7 @@
     $('paneVideo').classList.toggle('active', mode === 'video');
     $('paneImage').classList.toggle('active', mode === 'image');
     $('paneMontage').classList.toggle('active', mode === 'montage');
-    if ($('paneLab')) $('paneLab').classList.toggle('active', mode === 'lab');
+    if ($('paneAuto')) $('paneAuto').classList.toggle('active', mode === 'auto');
 
     syncDockButtons();
     syncStageVisibility();
@@ -557,10 +555,13 @@
       if (!state.lutsLoaded && state.authed) loadUserLuts();
       renderOverlayGalleryStrip();
       renderNleTimeline();
-      if (state.edTab === 'stitch') renderGallery();
     } else {
       if (state.edPlaying) stopEditorPlayback();
-      if (mode === 'lab') renderPaletteGalleryStrip();
+      if (mode === 'auto') {
+        if (!state.lutsLoaded && state.authed) loadUserLuts();
+        renderAutoGalleryStrip();
+        syncAutoLutOptions();
+      }
     }
   }
 
@@ -572,7 +573,7 @@
   }
 
   function setEdTab(tab) {
-    if (!['cut', 'titles', 'audio', 'color', 'stitch'].includes(tab)) return;
+    if (!['cut', 'titles', 'audio', 'color'].includes(tab)) return;
     state.edTab = tab;
     document.body.dataset.edTab = tab;
     qsa('#edToolTabs .ed-tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.edtab === tab));
@@ -580,13 +581,9 @@
     $('edPaneTitles').classList.toggle('active', tab === 'titles');
     $('edPaneAudio').classList.toggle('active', tab === 'audio');
     $('edPaneColor').classList.toggle('active', tab === 'color');
-    $('edPaneStitch').classList.toggle('active', tab === 'stitch');
-    $('edExportCard').style.display = tab === 'stitch' ? 'none' : '';
     if (tab === 'audio' && !state.sfxLoaded && state.authed) loadSfxLibrary();
     if (tab === 'color' && !state.lutsLoaded && state.authed) loadUserLuts();
-    if (tab === 'stitch' && state.edPlaying) stopEditorPlayback();
     syncStageVisibility();
-    renderGallery();
   }
 
   function syncDockButtons() {
@@ -594,12 +591,12 @@
     $('dockVideo').classList.toggle('active', !isGal && state.mode === 'video');
     $('dockImage').classList.toggle('active', !isGal && state.mode === 'image');
     $('dockMontage').classList.toggle('active', !isGal && state.mode === 'montage');
-    if ($('dockLab')) $('dockLab').classList.toggle('active', !isGal && state.mode === 'lab');
+    if ($('dockAuto')) $('dockAuto').classList.toggle('active', !isGal && state.mode === 'auto');
     $('dockGallery').classList.toggle('active', isGal);
   }
 
   function syncStageVisibility() {
-    const showEd = state.mode === 'montage' && state.edTab !== 'stitch';
+    const showEd = state.mode === 'montage';
     $('editorMonitor').classList.toggle('show', showEd);
     if (showEd) $('cinemaStage').classList.remove('show');
     else renderCinemaStage();
@@ -1905,6 +1902,7 @@
   }
 
   function renderUserLuts() {
+    syncAutoLutOptions();
     const wrap = $('userLutWrap');
     const grid = $('userLutGrid');
     if (!wrap || !grid) return;
@@ -2622,12 +2620,12 @@
       });
     }
 
-    // 4. Track V1 (Video Filmstrip Segments)
+    // 4. Track V1 (Video Filmstrip Segments + floating mobile track badge)
     if (!state.edSegments.length) {
-      vTrack.innerHTML = '<div class="nle-lane-hint">Загрузи видео, чтобы появилась плёнка кадров V1</div>';
+      vTrack.innerHTML = '<span class="mob-lane-tag">V1</span><div class="nle-lane-hint">Загрузи видео, чтобы появилась плёнка кадров V1</div>';
     } else {
       let acc = 0;
-      vTrack.innerHTML = state.edSegments.map((seg, idx) => {
+      vTrack.innerHTML = '<span class="mob-lane-tag">V1</span>' + state.edSegments.map((seg, idx) => {
         const segTl = (seg.end - seg.start) / state.edSpeed;
         const leftPct = (acc / total) * 100;
         const widthPct = Math.max(3, (segTl / total) * 100);
@@ -2686,7 +2684,7 @@
             return `<div class="nle-aclip ${cls}${sel}" data-auid="${esc(c.uid)}" style="left:${left.toFixed(2)}%;width:${w.toFixed(2)}%;top:5px" title="Тяни влево/вправо или вверх/вниз на другую дорожку"><span>${esc(c.title)} · ${c.time.toFixed(1)}с</span><button type="button" class="nle-aclip-rm" data-aurm="${esc(c.uid)}">×</button></div>`;
           }).join('')
         : `<div class="nle-lane-hint">Дорожка A${lIdx + 1} (${esc(lane.name)}) — перетащи звук из папки сюда</div>`;
-      return `<div class="nle-lane audio${mutedCls}" data-lane="${lIdx}">${inner}</div>`;
+      return `<div class="nle-lane audio${mutedCls}" data-lane="${lIdx}"><span class="mob-lane-tag">A${lIdx + 1}</span>${inner}</div>`;
     }).join('');
 
     // Wire HTML5 Drag & Drop from SFX Library onto ANY Audio Lane!
@@ -2994,7 +2992,10 @@
     state.edActiveAudioPlayers.clear();
     if ($('edCanvasBox')) $('edCanvasBox').classList.remove('fx-shake', 'fx-zoom', 'fx-glitch');
     if ($('edFxFlash')) $('edFxFlash').className = 'ed-fx-flash';
-    if ($('edPlayBtn')) $('edPlayBtn').textContent = 'Воспроизвести';
+    if ($('edPlayBtn')) {
+      $('edPlayBtn').classList.remove('playing');
+      $('edPlayBtn').innerHTML = ICO.play;
+    }
   }
 
   function toggleEditorPlayback() {
@@ -3010,7 +3011,8 @@
     vid.muted = state.edVidVol <= 0.01;
     state.edPlaying = true;
     state.edLastTl = state.edPlayheadTl - 0.03;
-    $('edPlayBtn').textContent = 'Пауза';
+    $('edPlayBtn').classList.add('playing');
+    $('edPlayBtn').innerHTML = ICO.pause;
     vid.play().catch(() => {});
     syncAllMonitorOverlays(state.edPlayheadTl);
     startEdRafLoop();
@@ -3164,277 +3166,154 @@
     } finally { btn.disabled = false; }
   }
 
-  // ---------------- Creative Lab (Cinema Slot Roulette + BPM Tap Pad + Palette Extractor) ----------------
+  // ---------------- AI Auto-Montage Studio Controller ----------------
 
-  const SLOT_REELS = [
-    [
-      'Самурай в жидком хроме', 'Рэпер в винтажном кожаном пальто', 'Астронавт с бумбоксом 90-х',
-      'Трио на старых итальянских скутерах', 'Механическая пантера из чёрного титана',
-      'Девушка в прозрачном виниловом плаще', 'Старый суперкар с открытыми дверьми',
-      'Дирижёр в белом смокинге', 'Танцор в невесомости', 'Загадочный курьер с золотым кейсом',
-      'Одинокий серфер на чёрной волне', 'Коллекционер редких виниловых пластинок',
-    ],
-    [
-      'ночная неоновая заправка в пустыне Невада', 'заброшенная станция метро Токио под дождём',
-      'бесконечный солончак на закате', 'стеклянный пентхаус над грозовыми облаками',
-      'ледяная пещера с огненными факелами', 'подземный паркинг в густом холодном тумане',
-      'крыша небоскрёба во время солнечного затмения', 'пустой театр с одним лучом прожектора',
-      'горный серпантин в золотых лучах', 'зеркальный зал с сотней отражений',
-      'прибрежный маяк во время шторма', 'музей современного искусства после закрытия',
-    ],
-    [
-      'дождь летит вверх в слоу-мо, ARRI 35mm анаморфот', 'резкий Crash Zoom в глаза, золотой контровой свет',
-      'плавный облёт 360°, неоновые блики на мокром асфальте', 'вспышка молнии замораживает время (Bullet Time)',
-      'один непрерывный дубль ручной 35mm камерой, стиль A24', 'съёмка снизу на 24mm, драматичные длинные тени',
-      'тёплое плёночное зерно Kodak 2383, мягкий туман', 'дрон FPV пролетает в сантиметре от объекта',
-      'гипнотический медленный наезд Dolly In, чистый IMAX', 'стробоскоп в ритме баса, клиповый монтаж',
-      'силуэт в дыму, холодная синева и янтарный луч', 'винтажная VHS-фактура 90-х с живой камерой',
-    ],
-  ];
-
-  let _labAudioCtx = null;
-  function playLabClick(freq = 540, dur = 0.035) {
-    try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      if (!_labAudioCtx) _labAudioCtx = new AC();
-      if (_labAudioCtx.state === 'suspended') _labAudioCtx.resume();
-      const osc = _labAudioCtx.createOscillator();
-      const g = _labAudioCtx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, _labAudioCtx.currentTime);
-      g.gain.setValueAtTime(0.08, _labAudioCtx.currentTime);
-      g.gain.exponentialRampToValueAtTime(0.001, _labAudioCtx.currentTime + dur);
-      osc.connect(g); g.connect(_labAudioCtx.destination);
-      osc.start(); osc.stop(_labAudioCtx.currentTime + dur);
-    } catch (_) {}
-  }
-
-  function renderSlotMachine() {
-    [0, 1, 2].forEach((r) => {
-      const win = $(`slotWin${r}`);
-      if (win) win.textContent = SLOT_REELS[r][state.slotValues[r]] || SLOT_REELS[r][0];
-      const col = document.querySelector(`.slot-col[data-reel="${r}"]`);
-      if (col) col.classList.toggle('locked', Boolean(state.slotLocks[r]));
+  function renderAutoQueue() {
+    const wrap = $('amQueueList');
+    const pill = $('amCountPill');
+    if (pill) pill.textContent = `${state.amItems.length} файлов`;
+    if (!wrap) return;
+    if (!state.amItems.length) { wrap.innerHTML = ''; return; }
+    wrap.innerHTML = state.amItems.map((it, idx) => `
+      <div class="am-q-chip" data-amidx="${idx}">
+        <span class="am-q-num">#${idx + 1}</span>
+        <span class="am-q-name">${esc(it.title)}</span>
+        <button type="button" data-amrm="${idx}" title="Убрать">×</button>
+      </div>
+    `).join('');
+    wrap.querySelectorAll('[data-amrm]').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.amItems.splice(parseInt(b.dataset.amrm, 10), 1);
+        renderAutoQueue();
+      });
     });
   }
 
-  function spinSlotMachine() {
-    if (state.slotSpinning) return;
-    if (state.slotLocks.every(Boolean)) { toast('Сними хотя бы один «Фикс», чтобы крутить'); return; }
-    state.slotSpinning = true;
-    const btn = $('spinSlotsBtn');
-    if (btn) btn.disabled = true;
-    let step = 0;
-    const totalSteps = 10;
-    const tick = () => {
-      step += 1;
-      [0, 1, 2].forEach((r) => {
-        if (state.slotLocks[r]) return;
-        const win = $(`slotWin${r}`);
-        state.slotValues[r] = Math.floor(Math.random() * SLOT_REELS[r].length);
-        if (win) {
-          win.classList.toggle('rolling', step < totalSteps);
-          win.textContent = SLOT_REELS[r][state.slotValues[r]];
-        }
-      });
-      playLabClick(340 + step * 35, 0.03);
-      haptic('selection');
-      if (step < totalSteps) {
-        setTimeout(tick, 48 + step * 14);
-      } else {
-        state.slotSpinning = false;
-        if (btn) btn.disabled = false;
-        [0, 1, 2].forEach((r) => { const w = $(`slotWin${r}`); if (w) w.classList.remove('rolling'); });
-        playLabClick(780, 0.07);
-        haptic('success');
-      }
-    };
-    tick();
+  function addAutoMontageFiles(files) {
+    for (const f of Array.from(files || [])) {
+      if (!f) continue;
+      if (state.amItems.length >= 12) { toast('Максимум 12 файлов за один Автомонтаж'); break; }
+      const isImg = (f.type || '').startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(f.name || '');
+      state.amItems.push({ uid: uidStr('am'), kind: 'file', jobId: '', file: f, title: (f.name || 'Файл').slice(0, 22), isImage: isImg });
+    }
+    renderAutoQueue();
   }
 
-  function getCompiledSlotPrompt() {
-    const a = SLOT_REELS[0][state.slotValues[0]];
-    const b = SLOT_REELS[1][state.slotValues[1]];
-    const c = SLOT_REELS[2][state.slotValues[2]];
-    return `${a}, ${b}. ${c}. Высокий бюджет независимого кино, живой свет и текстуры.`;
-  }
-
-  function tapBpm() {
-    const now = performance.now();
-    const pad = $('bpmTapPad');
-    if (pad) {
-      pad.classList.remove('pulse');
-      void pad.offsetWidth;
-      pad.classList.add('pulse');
-      setTimeout(() => pad.classList.remove('pulse'), 140);
-    }
-    playLabClick(240, 0.045);
-    haptic('light');
-
-    if (state.bpmTaps.length && now - state.bpmTaps[state.bpmTaps.length - 1] > 2400) {
-      state.bpmTaps = [];
-    }
-    state.bpmTaps.push(now);
-    if (state.bpmTaps.length > 10) state.bpmTaps.shift();
-
-    if (state.bpmTaps.length < 2) {
-      $('bpmVal').textContent = '...';
-      $('bpmSub').textContent = 'ЕЩЁ РАЗ В РИТМ';
+  function renderAutoGalleryStrip() {
+    const strip = $('amGalleryStrip');
+    if (!strip) return;
+    const doneVids = state.tasks.filter((t) => t.status === 'done' && t.video_url);
+    if (!doneVids.length) {
+      strip.innerHTML = '<span style="font-size:11px;color:var(--text-3)">Сгенерируй видео или загрузи файлы с ПК/телефона выше</span>';
       return;
     }
-    let sum = 0;
-    for (let i = 1; i < state.bpmTaps.length; i++) sum += state.bpmTaps[i] - state.bpmTaps[i - 1];
-    const avgMs = sum / (state.bpmTaps.length - 1);
-    const bpm = Math.max(40, Math.min(240, Math.round(60000 / avgMs)));
-    state.bpmValue = bpm;
-    const beatSec = 60 / bpm;
-
-    $('bpmVal').textContent = String(bpm);
-    $('bpmSub').textContent = `BPM · 1 УДАР = ${beatSec.toFixed(2)}С`;
-
-    const cuts = [
-      { label: '1 удар', sec: beatSec },
-      { label: '4 удара (такт)', sec: beatSec * 4 },
-      { label: '8 ударов (сцена)', sec: beatSec * 8 },
-      { label: '16 ударов (фраза)', sec: beatSec * 16 },
-    ];
-    const box = $('bpmCuts');
-    box.innerHTML = cuts.map((c) => `
-      <button type="button" class="bpm-cut-btn" data-cutsec="${c.sec.toFixed(2)}" title="Поставить длительность в Видео">
-        <span>${c.label}</span><b>${c.sec.toFixed(2)}с</b>
+    strip.innerHTML = doneVids.slice(0, 12).map((j) => `
+      <button type="button" class="v2-pick-btn" data-amjob="${esc(j.id)}" title="Добавить в Автомонтаж">
+        ${ICO.plus}
+        <span>${esc((j.prompt || 'Видео').slice(0, 22))}</span>
       </button>
     `).join('');
-    box.querySelectorAll('.bpm-cut-btn').forEach((b) => {
+    strip.querySelectorAll('[data-amjob]').forEach((b) => {
       b.addEventListener('click', () => {
-        const cfg = curEngineCfg();
-        const raw = Math.round(parseFloat(b.dataset.cutsec) || 5);
-        const clamped = Math.max(cfg.min_duration, Math.min(cfg.max_duration, raw));
-        $('duration').value = String(clamped);
-        $('durVal').textContent = String(clamped);
-        clampCameraCues(clamped);
-        updateVideoPrice();
-        setMode('video', true);
-        toast(`Длительность ${clamped}с под ${bpm} BPM установлена в Видео`);
+        if (state.amItems.length >= 12) { toast('Максимум 12 сцен'); return; }
+        const job = state.tasks.find((t) => t.id === b.dataset.amjob);
+        if (!job) return;
+        state.amItems.push({ uid: uidStr('am'), kind: 'job', jobId: job.id, file: null, title: (job.prompt || 'Видео').slice(0, 22), isImage: false });
+        renderAutoQueue();
+        haptic('light');
       });
     });
   }
 
-  function resetBpm() {
-    state.bpmTaps = [];
-    state.bpmValue = 0;
-    $('bpmVal').textContent = '--';
-    $('bpmSub').textContent = 'ТАПАЙ В РИТМ ТРЕКА';
-    $('bpmCuts').innerHTML = '<div style="font-size:11.5px;color:var(--text-3);text-align:center">Нажми 3+ раза в ритм (или жми Пробел) — посчитаю идеальную длину сцен в секундах</div>';
-  }
-
-  function renderPaletteGalleryStrip() {
-    const strip = $('paletteGalleryStrip');
-    if (!strip) return;
-    const imgs = [
-      ...state.images.filter((im) => im.status === 'done' && im.image_url).map((im) => ({ url: im.image_url, title: (im.prompt || 'Кадр').slice(0, 18) })),
-      ...state.videoPhotos.map((p, i) => ({ url: p.url, title: `@Image${i + 1}` })),
+  function syncAutoLutOptions() {
+    const sel = $('amLutSelect');
+    if (!sel) return;
+    const cur = sel.value || 'auto';
+    const baseOpts = [
+      ['auto', 'Авто под стиль'],
+      ['kodak2383', 'Kodak 2383'],
+      ['teal_orange', 'Teal & Orange'],
+      ['a24_matte', 'A24 Matte'],
+      ['golden', 'Golden Hour'],
+      ['cyber', 'Cyber Neon'],
+      ['noir', 'Noir B&W'],
     ];
-    if (!imgs.length) { strip.innerHTML = ''; return; }
-    strip.innerHTML = imgs.slice(0, 10).map((it, idx) => `
-      <button type="button" class="v2-pick-btn" data-pimg="${idx}" title="Извлечь цвета из этого кадра">
-        <img src="${esc(it.url)}" alt="" style="width:18px;height:18px;border-radius:4px;object-fit:cover">
-        <span>${esc(it.title)}</span>
-      </button>
-    `).join('');
-    strip.querySelectorAll('[data-pimg]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const chosen = imgs[parseInt(b.dataset.pimg, 10)];
-        if (chosen) extractPaletteFromUrl(chosen.url);
-      });
-    });
+    const userOpts = state.userLuts.map((l) => [l.id, `3D LUT: ${l.title}`]);
+    sel.innerHTML = [...baseOpts, ...userOpts].map(([v, lbl]) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(lbl)}</option>`).join('');
   }
 
-  function extractPaletteFromUrl(url) {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      const c = document.createElement('canvas');
-      c.width = 64; c.height = 64;
-      const ctx = c.getContext('2d');
-      ctx.drawImage(img, 0, 0, 64, 64);
-      const data = ctx.getImageData(0, 0, 64, 64).data;
-      const buckets = new Map();
-      for (let i = 0; i < data.length; i += 4) {
-        if (data[i + 3] < 120) continue;
-        const r = Math.round(data[i] / 24) * 24;
-        const g = Math.round(data[i + 1] / 24) * 24;
-        const b = Math.round(data[i + 2] / 24) * 24;
-        const key = `${Math.min(255, r)},${Math.min(255, g)},${Math.min(255, b)}`;
-        buckets.set(key, (buckets.get(key) || 0) + 1);
-      }
-      const sorted = Array.from(buckets.entries())
-        .map(([k, cnt]) => { const [r, g, b] = k.split(',').map(Number); return { r, g, b, cnt }; })
-        .sort((a, b) => b.cnt - a.cnt);
-
-      const picked = [];
-      for (const cand of sorted) {
-        const tooClose = picked.some((p) => Math.hypot(p.r - cand.r, p.g - cand.g, p.b - cand.b) < 58);
-        if (!tooClose) picked.push(cand);
-        if (picked.length >= 5) break;
-      }
-      while (picked.length < 5 && sorted.length > picked.length) {
-        picked.push(sorted[picked.length]);
-      }
-
-      const toHex = ({ r, g, b }) => '#' + [r, g, b].map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join('').toUpperCase();
-      state.paletteHexes = picked.map(toHex);
-      const avgWarm = picked.reduce((acc, p) => acc + (p.r - p.b), 0) / Math.max(1, picked.length);
-      const avgSat = picked.reduce((acc, p) => acc + (Math.max(p.r, p.g, p.b) - Math.min(p.r, p.g, p.b)), 0) / Math.max(1, picked.length);
-      state.paletteMood = avgSat < 28 ? 'Монохром нуар' : (avgWarm > 24 ? 'Тёплое кино' : (avgWarm < -24 ? 'Холодный неон' : 'Кино-баланс'));
-
-      $('paletteMoodTag').textContent = state.paletteMood;
-      const box = $('paletteSwatches');
-      box.innerHTML = state.paletteHexes.map((hex) => `
-        <button type="button" class="pal-swatch" data-hex="${hex}" title="Нажми, чтобы скопировать ${hex}">
-          <span class="pal-color" style="background:${hex}"></span>
-          <span class="pal-hex">${hex}</span>
-        </button>
-      `).join('');
-      box.querySelectorAll('.pal-swatch').forEach((sw) => {
-        sw.addEventListener('click', () => { copyText(sw.dataset.hex); haptic('light'); });
-      });
-      $('paletteToPromptBtn').style.display = '';
-      toast(`Палитра извлечена: ${state.paletteMood}`);
-    };
-    img.onerror = () => toast('Не удалось прочитать изображение');
-    img.src = url;
+  function shuffleAutoPreset() {
+    const keys = ['reels', 'trailer', 'aesthetic', 'hype'];
+    const pick = keys[Math.floor(Math.random() * keys.length)];
+    state.amPreset = pick;
+    qsa('#amPresetGrid .am-preset').forEach((b) => b.classList.toggle('active', b.dataset.ampreset === pick));
+    $('amOptCamera').checked = true;
+    $('amOptSfx').checked = true;
+    $('amOptColor').checked = true;
+    $('amOptFx').checked = pick !== 'aesthetic';
+    $('amOptRec').checked = Math.random() > 0.55;
+    haptic('light');
+    toast('Подобран стиль Автомонтажа');
   }
 
-  // ---------------- Multi-Clip Stitcher, Vault, Cinema Stage, Gallery, Lightbox ----------------
+  async function runAutoMontage() {
+    if (!state.amItems.length) { toast('Добавь хотя бы 1 видео/фото или выбери из галереи'); return; }
+    const btn = $('startAutoMontageBtn');
+    const st = $('amStatus');
+    btn.disabled = true;
+    st.className = 'inline-gen show';
+    st.innerHTML = `<div class="inline-gen-head"><span class="spinner"></span><span>Собираем Автомонтаж: нарезка, камера, FX, звук и цвет…</span></div>`;
 
-  function renderStitchChips() {
-    const wrap = $('stitchChips');
-    if (!state.stitchIds.length) { wrap.innerHTML = '<span style="font-size:11px;color:var(--text-3)">Сцены не выбраны — кликай по готовым видео справа</span>'; return; }
-    wrap.innerHTML = state.stitchIds.map((id, i) => {
-      const j = state.tasks.find((t) => t.id === id);
-      return `<button type="button" class="btn-xs accent" data-srm="${i}">#${i + 1} ${esc(j ? (j.prompt || 'Видео').slice(0, 18) : id.slice(0, 6))} ×</button>`;
-    }).join('');
-    wrap.querySelectorAll('[data-srm]').forEach((b) => b.addEventListener('click', () => { state.stitchIds.splice(parseInt(b.dataset.srm, 10), 1); renderStitchChips(); renderGallery(); }));
-  }
-
-  async function runStitch() {
-    if (state.stitchIds.length < 2) { toast('Выбери минимум 2 готовых видео'); return; }
-    const btn = $('stitchRunBtn'); btn.disabled = true;
     const fd = new FormData();
-    fd.append('job_ids', JSON.stringify(state.stitchIds));
-    fd.append('title', $('stitchTitle').value.trim() || 'Финальный клип');
-    fd.append('ratio', $('stitchRatio').value || '16:9');
-    if (state.stitchMusic) fd.append('audio', state.stitchMusic);
+    const jobIds = state.amItems.filter((x) => x.kind === 'job').map((x) => x.jobId);
+    fd.append('job_ids', JSON.stringify(jobIds));
+    state.amItems.filter((x) => x.kind === 'file' && x.file).forEach((x) => fd.append('files', x.file));
+    if (state.amMusic) fd.append('music', state.amMusic);
+
+    fd.append('title', 'Автомонтаж');
+    fd.append('preset', state.amPreset);
+    fd.append('ratio', state.amRatio);
+    fd.append('target_duration', String(state.amDur || 0));
+    fd.append('opt_beat_sync', $('amOptBeat').checked ? '1' : '0');
+    fd.append('opt_camera', $('amOptCamera').checked ? '1' : '0');
+    fd.append('opt_sfx', $('amOptSfx').checked ? '1' : '0');
+    fd.append('opt_fx', $('amOptFx').checked ? '1' : '0');
+    fd.append('opt_color', $('amOptColor').checked ? '1' : '0');
+    fd.append('opt_subs', $('amOptSubs').checked ? '1' : '0');
+    fd.append('opt_rec_tc', $('amOptRec').checked ? '1' : '0');
+    fd.append('sub_text', ($('amSubText') ? $('amSubText').value : '').trim());
+    fd.append('lut', $('amLutSelect') ? $('amLutSelect').value : 'auto');
+
     try {
-      const res = await api('/api/stitch', { method: 'POST', body: fd });
-      state.stitchIds = []; state.stitchMusic = null; $('stitchMusicInput').value = ''; $('stitchMusicLabel').textContent = 'Общий саундтрек (опц.)';
-      renderStitchChips(); await refreshAll();
-      state.stageKey = `video:${res.id}`; state.stageVersion = 'orig';
-      setMode('video', false); toast(`Клип склеен (${res.duration}с)`);
-    } catch (err) { toast(err.message); }
-    finally { btn.disabled = false; }
+      const res = await api('/api/automontage', { method: 'POST', body: fd });
+      haptic('success');
+      await refreshAll();
+      state.stageKey = `video:${res.id}`;
+      state.stageVersion = 'orig';
+      renderCinemaStage();
+      const beatTxt = res.beats_found ? ` · ${res.beats_found} битов` : '';
+      st.className = 'inline-gen show done';
+      st.innerHTML = `
+        <div class="inline-gen-head">${ICO.check}<span>Готово: ${res.cuts} сцен · ${res.duration}с${beatTxt}</span></div>
+        <div class="inline-gen-sub">
+          <a class="btn-xs accent" href="${esc(res.download_url)}" download>${ICO.download} Скачать MP4</a>
+          <button type="button" class="btn-xs" id="amOpenEditBtn">${ICO.sliders} Докрутить в Монтаж</button>
+        </div>`;
+      const createdJob = state.tasks.find((t) => t.id === res.id);
+      if ($('amOpenEditBtn') && createdJob) {
+        $('amOpenEditBtn').addEventListener('click', () => openInEditor(createdJob));
+      }
+      toast('Автомонтаж готов и отправлен в Telegram');
+    } catch (err) {
+      haptic('error');
+      st.className = 'inline-gen show failed';
+      st.innerHTML = `<div class="inline-gen-head">${ICO.alert}<span>${esc(err.message)}</span></div>`;
+    } finally {
+      btn.disabled = false;
+    }
   }
+
+  // ---------------- Vault, Cinema Stage, Gallery, Lightbox ----------------
 
   function allItems() {
     const items = [...state.tasks.map((t) => ({ ...t, _key: `video:${t.id}` })), ...state.images.map((im) => ({ ...im, _key: `image:${im.id}` }))];
@@ -3583,9 +3462,10 @@
   function renderGallery() {
     renderCounts();
     renderOverlayGalleryStrip();
+    renderAutoGalleryStrip();
     const grid = $('galleryGrid');
     const q = state.search.trim().toLowerCase();
-    const stitchMode = state.mode === 'montage' && state.edTab === 'stitch';
+    const stitchMode = false;
     let items = allItems();
     if (stitchMode) items = items.filter((x) => x.kind === 'video' && x.status === 'done');
     else if (state.filter === 'video') items = items.filter((x) => x.kind === 'video');
@@ -3849,7 +3729,7 @@
     $('dockVideo').addEventListener('click', () => setMode('video', true));
     $('dockImage').addEventListener('click', () => setMode('image', true));
     $('dockMontage').addEventListener('click', () => setMode('montage', true));
-    if ($('dockLab')) $('dockLab').addEventListener('click', () => setMode('lab', true));
+    if ($('dockAuto')) $('dockAuto').addEventListener('click', () => setMode('auto', true));
     $('dockGallery').addEventListener('click', () => setMobileView('gallery'));
 
     $('refreshBtn').addEventListener('click', () => { refreshAll(); toast('Галерея обновлена'); });
@@ -3952,45 +3832,47 @@
       updateSceneLookUI();
     });
 
-    // Creative Lab Events (Slot Roulette + BPM Tap Pad + Palette Extractor)
-    qsa('#slotMachine [data-lock]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = parseInt(btn.dataset.lock, 10);
-        state.slotLocks[idx] = !state.slotLocks[idx];
-        renderSlotMachine();
-        haptic('light');
-      });
-    });
-    $('spinSlotsBtn').addEventListener('click', spinSlotMachine);
-    $('slotToVideoBtn').addEventListener('click', () => {
-      const txt = getCompiledSlotPrompt();
-      $('videoPrompt').value = txt;
-      $('videoPromptCount').textContent = txt.length;
-      setMode('video', true);
-      toast('Сценарий из барабана перенесён в Видео');
-    });
-    $('slotToImageBtn').addEventListener('click', () => {
-      const txt = getCompiledSlotPrompt();
-      $('nanoPrompt').value = txt;
-      $('nanoPromptCount').textContent = txt.length;
-      setMode('image', true);
-      toast('Идея перенесена в Nano Banana');
-    });
-    $('bpmTapPad').addEventListener('click', tapBpm);
-    $('bpmResetBtn').addEventListener('click', resetBpm);
-    $('paletteFileInput').addEventListener('change', (e) => {
+    // AI Auto-Montage Studio Events
+    $('amFilesInput').addEventListener('change', (e) => { addAutoMontageFiles(e.target.files); e.target.value = ''; });
+    wireDropZone($('amFilesDrop'), (files) => addAutoMontageFiles(files));
+    $('amClearBtn').addEventListener('click', () => { state.amItems = []; renderAutoQueue(); toast('Очередь очищена'); });
+    $('amMusicInput').addEventListener('change', (e) => {
       const f = e.target.files[0];
-      if (f) extractPaletteFromUrl(URL.createObjectURL(f));
+      if (!f) return;
+      state.amMusic = f;
+      $('amMusicLabel').textContent = f.name.slice(0, 34);
+      $('amClearMusicBtn').style.display = '';
       e.target.value = '';
     });
-    wireDropZone($('paletteDrop'), (files) => { if (files[0]) extractPaletteFromUrl(URL.createObjectURL(files[0])); });
-    $('paletteToPromptBtn').addEventListener('click', () => {
-      if (!state.paletteHexes.length) return;
-      const snippet = `Color palette (${state.paletteMood}): ${state.paletteHexes.join(', ')}.`;
-      insertTokenAtPromptCursor($('videoPrompt'), snippet);
-      setMode('video', true);
-      toast('Кино-палитра добавлена в промпт Видео');
+    wireDropZone($('amMusicDrop'), (files) => {
+      const f = files[0];
+      if (!f) return;
+      state.amMusic = f;
+      $('amMusicLabel').textContent = f.name.slice(0, 34);
+      $('amClearMusicBtn').style.display = '';
     });
+    $('amClearMusicBtn').addEventListener('click', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      state.amMusic = null;
+      $('amMusicLabel').textContent = 'Музыка под ритм (опционально)';
+      $('amClearMusicBtn').style.display = 'none';
+    });
+    qsa('#amPresetGrid .am-preset').forEach((b) => b.addEventListener('click', () => {
+      state.amPreset = b.dataset.ampreset;
+      qsa('#amPresetGrid .am-preset').forEach((x) => x.classList.toggle('active', x === b));
+      haptic('light');
+    }));
+    $('amShuffleBtn').addEventListener('click', shuffleAutoPreset);
+    $('amOptSubs').addEventListener('change', (e) => { $('amSubsBox').style.display = e.target.checked ? '' : 'none'; });
+    qsa('#amRatioPills .seg-pill').forEach((p) => p.addEventListener('click', () => {
+      state.amRatio = p.dataset.amratio;
+      qsa('#amRatioPills .seg-pill').forEach((x) => x.classList.toggle('active', x === p));
+    }));
+    qsa('#amDurPills .seg-pill').forEach((p) => p.addEventListener('click', () => {
+      state.amDur = parseInt(p.dataset.amdur, 10) || 0;
+      qsa('#amDurPills .seg-pill').forEach((x) => x.classList.toggle('active', x === p));
+    }));
+    $('startAutoMontageBtn').addEventListener('click', runAutoMontage);
 
     $('nanoPrompt').addEventListener('input', (e) => { $('nanoPromptCount').textContent = e.target.value.length; });
     $('togglePromptVaultBtn').addEventListener('click', () => $('promptVaultDrawer').classList.toggle('show'));
@@ -4255,11 +4137,9 @@
     bindColorSlider('cGrain', 'edGrain', 'cGrainVal', (v) => String(Math.round(v)));
     $('edResetColorBtn').addEventListener('click', resetEditorColor);
     $('edExportBtn').addEventListener('click', exportEditedVideo);
+    if ($('edMobExportBtn')) $('edMobExportBtn').addEventListener('click', exportEditedVideo);
 
-    // Stitcher, Filters, Lightbox, Login
-    $('stitchClearBtn').addEventListener('click', () => { state.stitchIds = []; renderStitchChips(); renderGallery(); });
-    $('stitchMusicInput').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) { state.stitchMusic = f; $('stitchMusicLabel').textContent = f.name; } });
-    $('stitchRunBtn').addEventListener('click', runStitch);
+    // Filters, Lightbox, Login
     qsa('#filterTabs .ftab').forEach((tab) => tab.addEventListener('click', () => { state.filter = tab.dataset.filter; qsa('#filterTabs .ftab').forEach((t) => t.classList.toggle('active', t === tab)); renderGallery(); }));
     $('searchInput').addEventListener('input', (e) => { state.search = e.target.value; renderGallery(); });
     $('lbClose').addEventListener('click', closeLightbox);
@@ -4287,15 +4167,11 @@
         e.preventDefault();
         if (state.mode === 'video') submitVideo();
         else if (state.mode === 'image') submitImage();
-        else if (state.mode === 'montage' && state.edTab !== 'stitch') exportEditedVideo();
+        else if (state.mode === 'montage') exportEditedVideo();
+        else if (state.mode === 'auto') runAutoMontage();
         return;
       }
-      if (!typing && state.mode === 'lab' && e.code === 'Space') {
-        e.preventDefault();
-        tapBpm();
-        return;
-      }
-      if (!typing && state.mode === 'montage' && state.edTab !== 'stitch') {
+      if (!typing && state.mode === 'montage') {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
           e.preventDefault();
           if (e.shiftKey) redoEd(); else undoEd();
@@ -4312,8 +4188,7 @@
   async function bootstrap() {
     selectEngine('happywan');
     renderCameraCues();
-    renderStitchChips();
-    renderSlotMachine();
+    renderAutoQueue();
     updateSceneLookUI();
     updateNanoPrice();
     updateLutThumbnails();

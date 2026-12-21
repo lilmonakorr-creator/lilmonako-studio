@@ -1750,6 +1750,255 @@ def _render_edited_video_sync(
     return probe_media_duration(out_mp4) or final_dur
 
 
+AUTOMONTAGE_PRESETS = {
+    "reels": {
+        "label": "Клип / Reels",
+        "min_seg": 1.3, "max_seg": 2.3,
+        "lut": "teal_orange", "vig": 18.0, "grain": 6.0,
+        "fx_cycle": ["zoom", "flash", "shake", "glitch"],
+        "cut_sfx": "whoosh_whip", "drop_sfx": "bass_drop_808",
+        "sub_style": "kinetic_pill",
+    },
+    "trailer": {
+        "label": "Кино-трейлер",
+        "min_seg": 2.0, "max_seg": 3.4,
+        "lut": "kodak2383", "vig": 28.0, "grain": 10.0,
+        "fx_cycle": ["burn", "shake", "flash"],
+        "cut_sfx": "whoosh_cinema", "drop_sfx": "bass_impact",
+        "sub_style": "cinema_wide",
+    },
+    "aesthetic": {
+        "label": "Эстетика / Vlog",
+        "min_seg": 2.2, "max_seg": 3.6,
+        "lut": "a24_matte", "vig": 14.0, "grain": 8.0,
+        "fx_cycle": ["burn"],
+        "cut_sfx": "tech_shutter", "drop_sfx": "whoosh_cinema",
+        "sub_style": "editorial",
+    },
+    "hype": {
+        "label": "Хайп / Эдит",
+        "min_seg": 0.9, "max_seg": 1.6,
+        "lut": "cyber", "vig": 22.0, "grain": 5.0,
+        "fx_cycle": ["shake", "glitch", "flash", "zoom"],
+        "cut_sfx": "tech_glitch", "drop_sfx": "bass_drop_808",
+        "sub_style": "kinetic_pill",
+    },
+}
+
+
+def detect_audio_beats_sync(audio_path: Path, max_sec: int = 60) -> list[float]:
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg or not audio_path.is_file():
+        return []
+    try:
+        res = subprocess.run(
+            [ffmpeg, "-v", "error", "-i", str(audio_path), "-vn", "-ac", "1", "-ar", "8000", "-t", str(max_sec), "-f", "s16le", "-"],
+            capture_output=True, timeout=30,
+        )
+        raw = res.stdout or b""
+        if len(raw) < 1600:
+            return []
+        samples = array("h")
+        samples.frombytes(raw[: (len(raw) // 2) * 2])
+        win = 400  # 50ms at 8kHz
+        energies: list[float] = []
+        for i in range(0, len(samples) - win, win):
+            chunk = samples[i : i + win]
+            energies.append(sum(x * x for x in chunk) / (win * 32768.0 * 32768.0))
+        beats: list[float] = []
+        last_b = -1.0
+        for i in range(4, len(energies) - 1):
+            local_avg = (energies[i - 4] + energies[i - 3] + energies[i - 2] + energies[i - 1]) / 4.0
+            t = (i * win) / 8000.0
+            if energies[i] > local_avg * 1.38 and energies[i] > 0.004 and energies[i] >= energies[i - 1] and energies[i] >= energies[i + 1]:
+                if t - last_b >= 0.42:
+                    beats.append(round(t, 2))
+                    last_b = t
+                    if len(beats) >= 120:
+                        break
+        return beats
+    except Exception:
+        return []
+
+
+async def transcribe_audio_gemini(media_path: Path, max_dur: float) -> list[dict]:
+    gkey = get_gemini_key()
+    ffmpeg = shutil.which("ffmpeg")
+    if not gkey or not ffmpeg or not media_path.is_file():
+        return []
+    tmp_mp3 = media_path.with_name(f"_tr_{os.urandom(4).hex()}.mp3")
+    try:
+        res = subprocess.run(
+            [ffmpeg, "-y", "-v", "error", "-i", str(media_path), "-vn", "-t", str(min(35, int(math.ceil(max_dur)))),
+             "-ac", "1", "-ar", "16000", "-b:a", "32k", "-f", "mp3", str(tmp_mp3)],
+            capture_output=True, text=True, timeout=30,
+        )
+        if res.returncode != 0 or not tmp_mp3.is_file() or tmp_mp3.stat().st_size < 300:
+            return []
+        b64 = base64.b64encode(tmp_mp3.read_bytes()).decode()
+        prompt = (
+            "Transcribe spoken words or sung lyrics from this audio into short punchy video subtitles "
+            "(2 to 5 words per caption, keep the original language, usually Russian or English). "
+            "Return STRICT JSON array only: [{\"start\": 0.2, \"end\": 2.0, \"text\": \"...\"}]. "
+            "If there is no speech/vocals (only instrumental music), return []."
+        )
+        url = f"{GEMINI_API_BASE}/models/{GEMINI_TEXT_MODEL}:generateContent"
+        payload = {
+            "contents": [{"parts": [
+                {"inline_data": {"mime_type": "audio/mp3", "data": b64}},
+                {"text": prompt},
+            ]}],
+            "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json"},
+        }
+        async with httpx.AsyncClient(timeout=45) as client:
+            r = await client.post(url, params={"key": gkey}, json=payload)
+            if r.status_code >= 400:
+                return []
+            cands = r.json().get("candidates") or []
+            raw_txt = "".join(p.get("text", "") for p in ((cands[0].get("content") or {}).get("parts") or [])) if cands else ""
+            parsed = json.loads(raw_txt.strip())
+            if not isinstance(parsed, list):
+                return []
+            out: list[dict] = []
+            for it in parsed[:12]:
+                if isinstance(it, dict) and str(it.get("text") or "").strip():
+                    st = max(0.0, min(max_dur - 0.3, float(it.get("start", 0.0))))
+                    en = max(st + 0.5, min(max_dur, float(it.get("end", st + 1.8))))
+                    out.append({"start": round(st, 2), "duration": round(en - st, 2), "text": str(it["text"]).strip()[:72]})
+            return out
+    except Exception:
+        return []
+    finally:
+        tmp_mp3.unlink(missing_ok=True)
+
+
+def _assemble_automontage_base_sync(
+    sources: list[tuple[Path, str]],  # (path, 'video'|'image')
+    work_dir: Path,
+    width: int,
+    height: int,
+    preset_cfg: dict,
+    target_duration: float,
+    beats: list[float],
+    opt_camera: bool,
+    keep_clip_audio: bool,
+) -> tuple[Path, list[float], float]:
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg не найден на сервере")
+
+    work_dir.mkdir(parents=True, exist_ok=True)
+    min_seg = float(preset_cfg["min_seg"])
+    max_seg = float(preset_cfg["max_seg"])
+    mid_seg = (min_seg + max_seg) / 2.0
+
+    # Expand 1 long video into dynamic highlight jump-cuts so even 1 clip gets a real auto-edit!
+    plan: list[tuple[Path, str, float, float]] = []  # (path, kind, src_start, seg_dur)
+    if len(sources) == 1 and sources[0][1] == "video":
+        p0 = sources[0][0]
+        d0 = probe_media_duration(p0) or 4.0
+        if d0 >= min_seg * 2.1:
+            n_cuts = min(6, max(2, int(round(d0 / mid_seg))))
+            chunk = d0 / n_cuts
+            for i in range(n_cuts):
+                seg_d = max(0.7, min(max_seg, chunk * 0.92))
+                plan.append((p0, "video", round(i * chunk, 2), round(seg_d, 2)))
+        else:
+            plan.append((p0, "video", 0.0, round(max(0.8, d0), 2)))
+    else:
+        n = len(sources)
+        desired_per = (target_duration / n) if target_duration >= 3.0 else mid_seg
+        desired_per = max(0.75, min(5.0, desired_per))
+        cursor_t = 0.0
+        for p, kind in sources:
+            if kind == "video":
+                vd = probe_media_duration(p) or desired_per
+                seg_d = min(vd, desired_per)
+                src_st = max(0.0, (vd - seg_d) * 0.25) if vd > seg_d + 0.6 else 0.0
+            else:
+                seg_d = desired_per
+                src_st = 0.0
+            # Snap cut end to nearest music beat when available
+            if beats:
+                want_end = cursor_t + seg_d
+                near = min(beats, key=lambda b: abs(b - want_end))
+                if abs(near - want_end) <= 0.45 and (near - cursor_t) >= 0.65:
+                    cand_d = near - cursor_t
+                    if kind == "image" or cand_d <= (probe_media_duration(p) or cand_d):
+                        seg_d = cand_d
+            plan.append((p, kind, round(src_st, 2), round(max(0.6, seg_d), 2)))
+            cursor_t += seg_d
+
+    ow = (int(width * 1.16) // 2) * 2
+    oh = (int(height * 1.16) // 2) * 2
+    norm_files: list[Path] = []
+    cut_times: list[float] = []
+    acc_t = 0.0
+
+    for idx, (src_p, kind, src_st, seg_d) in enumerate(plan):
+        out_part = work_dir / f"am_part_{idx:02d}.mp4"
+        if opt_camera:
+            mv = idx % 5
+            if mv == 0:
+                cam_f = f"scale={ow}:{oh}:force_original_aspect_ratio=increase,crop={ow}:{oh},crop={width}:{height}:x='(in_w-out_w)*min(1,t/{seg_d:.3f})':y='(in_h-out_h)/2'"
+            elif mv == 1:
+                cam_f = f"scale={ow}:{oh}:force_original_aspect_ratio=increase,crop={ow}:{oh},crop={width}:{height}:x='(in_w-out_w)*(1-min(1,t/{seg_d:.3f}))':y='(in_h-out_h)/2'"
+            elif mv == 2:
+                cam_f = f"scale={ow}:{oh}:force_original_aspect_ratio=increase,crop={ow}:{oh},crop={width}:{height}:x='(in_w-out_w)/2':y='(in_h-out_h)*(1-min(1,t/{seg_d:.3f}))'"
+            elif mv == 3:
+                cam_f = f"scale={ow}:{oh}:force_original_aspect_ratio=increase,crop={ow}:{oh},crop={width}:{height}:x='(in_w-out_w)/2':y='(in_h-out_h)*min(1,t/{seg_d:.3f})'"
+            else:
+                dx = max(4, (ow - width) // 2 - 4)
+                dy = max(4, (oh - height) // 2 - 4)
+                cam_f = f"scale={ow}:{oh}:force_original_aspect_ratio=increase,crop={ow}:{oh},crop={width}:{height}:x='(in_w-out_w)/2+{dx}*sin(t*1.8)':y='(in_h-out_h)/2+{dy}*cos(t*1.4)'"
+            vf = f"{cam_f},fps=24,format=yuv420p"
+        else:
+            vf = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},fps=24,format=yuv420p"
+
+        has_aud = kind == "video" and keep_clip_audio and _has_audio_stream(src_p)
+        cmd = [ffmpeg, "-y", "-v", "error"]
+        if kind == "image":
+            cmd += ["-loop", "1", "-t", f"{seg_d:.3f}", "-i", str(src_p)]
+        else:
+            cmd += ["-ss", f"{src_st:.3f}", "-t", f"{seg_d:.3f}", "-i", str(src_p)]
+        if not has_aud:
+            cmd += ["-f", "lavfi", "-t", f"{seg_d:.3f}", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"]
+
+        cmd += [
+            "-vf", vf,
+            "-c:v", "libx264", "-preset", "fast", "-crf", "19",
+            "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
+        ]
+        if has_aud:
+            cmd += ["-map", "0:v:0", "-map", "0:a:0"]
+        else:
+            cmd += ["-map", "0:v:0", "-map", "1:a:0"]
+        cmd += ["-t", f"{seg_d:.3f}", "-shortest", "-movflags", "+faststart", str(out_part)]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        if res.returncode != 0 or not out_part.is_file():
+            raise RuntimeError(f"Ошибка подготовки сцены #{idx + 1}: {(res.stderr or '')[:220]}")
+        norm_files.append(out_part)
+        if idx > 0:
+            cut_times.append(round(acc_t, 2))
+        acc_t += probe_media_duration(out_part) or seg_d
+
+    assembled = work_dir / "assembled.mp4"
+    if len(norm_files) == 1:
+        shutil.copy2(norm_files[0], assembled)
+    else:
+        list_txt = work_dir / "am_concat.txt"
+        list_txt.write_text("\n".join(f"file '{p.resolve().as_posix()}'" for p in norm_files) + "\n", encoding="utf-8")
+        res = subprocess.run(
+            [ffmpeg, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(list_txt), "-c", "copy", "-movflags", "+faststart", str(assembled)],
+            capture_output=True, text=True, timeout=180,
+        )
+        if res.returncode != 0 or not assembled.is_file():
+            raise RuntimeError(f"Ошибка сборки сцен: {(res.stderr or '')[:220]}")
+
+    total_d = probe_media_duration(assembled) or acc_t
+    return assembled, cut_times, total_d
+
+
 def _stitch_videos_sync(
     clip_paths: list[Path],
     out_mp4: Path,
@@ -2747,7 +2996,7 @@ def is_allowed(user_id: int) -> bool:
 
 def main_menu_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="Открыть Lilmonako Studio 8.0", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=80")),
+        InlineKeyboardButton(text="Открыть Lilmonako Studio 9.0", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=90")),
     ]])
 
 
@@ -2806,7 +3055,7 @@ async def on_web_app_data(message: Message):
 async def setup_menu(bot: Bot) -> None:
     try:
         await bot.set_chat_menu_button(
-            menu_button=MenuButtonWebApp(text="Студия", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=80"))
+            menu_button=MenuButtonWebApp(text="Студия", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=90"))
         )
     except Exception as exc:
         print("menu button setup failed:", exc)
@@ -2880,7 +3129,7 @@ async def lifespan(app: FastAPI):
 
 # ---------------------------------------------------------------- FastAPI
 
-app = FastAPI(title="Lilmonako Studio Pro 8.0", lifespan=lifespan)
+app = FastAPI(title="Lilmonako Studio Pro 9.0", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -2900,7 +3149,7 @@ async def health():
     gem_ok = bool(get_gemini_key())
     return {
         "ok": True,
-        "version": "8.0",
+        "version": "9.0",
         "happywan": bool(DASHSCOPE_API_KEY and WORKSPACE_ID),
         "kling": fal_ok,
         "seedance": fal_ok,
@@ -3990,6 +4239,207 @@ async def extract_last_frame(job_id: str, user: dict = Depends(current_user)):
         "prompt": r["prompt"] or "",
         "image_url": f"/api/images/{image_id}/file?token={tok}",
         "download_url": f"/api/images/{image_id}/file?token={tok}&download=1",
+    }
+
+
+@app.post("/api/automontage")
+async def create_automontage(
+    user: dict = Depends(current_user),
+    job_ids: str = Form("[]"),
+    title: str = Form("Автомонтаж"),
+    preset: str = Form("reels"),
+    ratio: str = Form("9:16"),
+    target_duration: float = Form(0.0),
+    opt_beat_sync: int = Form(1),
+    opt_camera: int = Form(1),
+    opt_sfx: int = Form(1),
+    opt_fx: int = Form(1),
+    opt_color: int = Form(1),
+    opt_subs: int = Form(0),
+    opt_rec_tc: int = Form(0),
+    sub_text: str = Form(""),
+    lut: str = Form("auto"),
+    files: list[UploadFile] = File(default=[]),
+    music: UploadFile | None = File(default=None),
+):
+    uid = int(user["id"])
+    preset_key = preset if preset in AUTOMONTAGE_PRESETS else "reels"
+    pcfg = AUTOMONTAGE_PRESETS[preset_key]
+    dims = {"16:9": (1280, 720), "9:16": (720, 1280), "1:1": (1080, 1080)}
+    width, height = dims.get(ratio, (720, 1280))
+
+    try:
+        picked_ids = [str(x).strip() for x in json.loads(job_ids or "[]") if str(x).strip()]
+    except Exception:
+        picked_ids = []
+
+    new_id = os.urandom(16).hex()
+    work_dir = UPLOAD_DIR / f"am_{new_id}"
+    out_file = VIDEO_DIR / f"{new_id}.mp4"
+    sources: list[tuple[Path, str]] = []
+    tmp_music: Path | None = None
+
+    try:
+        work_dir.mkdir(parents=True, exist_ok=True)
+        # 1. Resolve gallery clips
+        with db() as c:
+            for jid in picked_ids[:12]:
+                r = c.execute("SELECT video_file, status FROM jobs WHERE id=? AND user_id=?", (jid, uid)).fetchone()
+                if r and r["status"] == "done" and r["video_file"]:
+                    up = c.execute(
+                        "SELECT video_file FROM upscales WHERE job_id=? AND status='done' AND video_file IS NOT NULL ORDER BY created_at DESC LIMIT 1",
+                        (jid,),
+                    ).fetchone()
+                    p = VIDEO_DIR / (up["video_file"] if up and (VIDEO_DIR / up["video_file"]).is_file() else r["video_file"])
+                    if p.is_file():
+                        sources.append((p, "video"))
+
+        # 2. Save uploaded video & image files
+        for idx, upf in enumerate(files[:12]):
+            if not upf or not (upf.filename or upf.size):
+                continue
+            data = await upf.read(MAX_FILE_BYTES + 1)
+            if not data or len(data) > MAX_FILE_BYTES:
+                continue
+            ct = (upf.content_type or "").lower()
+            sfx = Path(upf.filename or "").suffix.lower()
+            is_img = ct.startswith("image/") or sfx in IMAGE_EXT
+            ext = sfx if sfx else (".png" if is_img else ".mp4")
+            dst = work_dir / f"up_{idx:02d}{ext}"
+            dst.write_bytes(data)
+            sources.append((dst, "image" if is_img else "video"))
+
+        if not sources:
+            raise HTTPException(400, "Загрузи хотя бы 1 видео/фото или выбери сцены из галереи")
+
+        # 3. Optional music upload + beat detection
+        if music and (music.filename or music.size):
+            mdata = await music.read(MAX_FILE_BYTES + 1)
+            if mdata and len(mdata) <= MAX_FILE_BYTES:
+                msfx = resolve_upload_suffix(music, "audio") or ".mp3"
+                tmp_music = work_dir / f"music{msfx}"
+                tmp_music.write_bytes(mdata)
+
+        beats: list[float] = []
+        if tmp_music and opt_beat_sync:
+            beats = await asyncio.to_thread(detect_audio_beats_sync, tmp_music, 60)
+
+        # 4. Stage A: Assemble normalized clips with beat-cuts & digital camera motion
+        assembled, cut_times, total_dur = await asyncio.to_thread(
+            _assemble_automontage_base_sync,
+            sources, work_dir, width, height, pcfg,
+            float(target_duration or 0.0), beats, bool(opt_camera),
+            keep_clip_audio=(tmp_music is None),
+        )
+
+        # 5. Build FX Hits, Auto-SFX, Color Grade & Subtitles for Stage B master render
+        fx_items: list[dict] = []
+        if opt_fx and cut_times:
+            fx_cycle = pcfg["fx_cycle"]
+            for ci, ct_sec in enumerate(cut_times[:10]):
+                fk = fx_cycle[ci % len(fx_cycle)]
+                fx_items.append({"kind": fk, "time": max(0.0, ct_sec - 0.06), "duration": 0.24 if fk == "flash" else 0.32})
+
+        audio_items: list[dict] = []
+        if tmp_music:
+            audio_items.append({"path": tmp_music, "time": 0.0, "offset": 0.0, "volume": 0.95, "fade": True})
+
+        if opt_sfx and cut_times:
+            cut_sfx_p = resolve_sfx_path(uid, pcfg["cut_sfx"])
+            drop_sfx_p = resolve_sfx_path(uid, pcfg["drop_sfx"])
+            mid_idx = len(cut_times) // 2
+            for ci, ct_sec in enumerate(cut_times[:8]):
+                if ci == mid_idx and drop_sfx_p:
+                    audio_items.append({"path": drop_sfx_p, "time": max(0.0, ct_sec - 0.05), "offset": 0.0, "volume": 0.85, "fade": False})
+                elif cut_sfx_p:
+                    audio_items.append({"path": cut_sfx_p, "time": max(0.0, ct_sec - 0.16), "offset": 0.0, "volume": 0.65, "fade": False})
+
+        title_items: list[dict] = []
+        if opt_subs:
+            raw_lines = [ln.strip() for ln in re.split(r"[\n;|]+", sub_text or "") if ln.strip()]
+            if raw_lines:
+                slot_d = total_dur / len(raw_lines)
+                for li, ln in enumerate(raw_lines[:8]):
+                    title_items.append({
+                        "style": pcfg["sub_style"],
+                        "text": ln[:80],
+                        "pos": "bottom",
+                        "color": "white",
+                        "size": 5.2,
+                        "start": round(li * slot_d + 0.08, 2),
+                        "duration": round(max(0.6, slot_d - 0.14), 2),
+                    })
+            else:
+                tr_src = tmp_music or assembled
+                ai_caps = await transcribe_audio_gemini(tr_src, total_dur)
+                for cap in ai_caps[:8]:
+                    title_items.append({
+                        "style": pcfg["sub_style"],
+                        "text": cap["text"],
+                        "pos": "bottom",
+                        "color": "white",
+                        "size": 5.2,
+                        "start": cap["start"],
+                        "duration": cap["duration"],
+                    })
+
+        if opt_rec_tc:
+            title_items.append({"style": "rec_tc", "text": "", "pos": "corner_tl", "color": "white", "size": 3.2, "start": 0.0, "duration": total_dur})
+
+        use_lut = "none"
+        cube_path = None
+        if opt_color:
+            chosen = pcfg["lut"] if (not lut or lut == "auto") else lut
+            if chosen.startswith("cube_"):
+                cube_path = resolve_user_lut_path(uid, chosen)
+            elif chosen in COLOR_LUTS:
+                use_lut = chosen
+
+        # 6. Stage B: Master render via proven FFmpeg pipeline
+        final_dur = await asyncio.to_thread(
+            _render_edited_video_sync,
+            assembled, out_file,
+            0.0, total_dur, [(0.0, total_dur)], 1.0, ratio,
+            use_lut,
+            0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0,
+            pcfg["vig"] if opt_color else 0.0,
+            pcfg["grain"] if opt_color else 0.0,
+            0.25 if tmp_music else 1.0,
+            None, 0.0, 0.0, 0.0, False,
+            None, None, audio_items,
+            cube_path, title_items, fx_items, None, None, work_dir,
+        )
+    except HTTPException:
+        out_file.unlink(missing_ok=True)
+        raise
+    except Exception as exc:
+        out_file.unlink(missing_ok=True)
+        raise HTTPException(500, str(exc))
+    finally:
+        if work_dir.is_dir():
+            shutil.rmtree(work_dir, ignore_errors=True)
+
+    now = int(time.time())
+    clean_title = f"{(title or 'Автомонтаж').strip()[:140]} · {pcfg['label']}"
+    with db() as c:
+        c.execute(
+            "INSERT INTO jobs(id,user_id,prompt,duration,resolution,ratio,engine,gen_mode,camera,camera_cues,audio,"
+            "status,video_file,price_usd,favorite,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,'done',?,0,0,?,?)",
+            (new_id, uid, clean_title, max(1, int(round(final_dur))), "1080P", ratio,
+             "edit", "edit", "", "[]", 1, out_file.name, now, now),
+        )
+
+    await notify_video(uid, out_file, f"Автомонтаж готов: {clean_title}")
+    tok = sign_video(new_id, uid)
+    return {
+        "id": new_id,
+        "status": "done",
+        "duration": max(1, int(round(final_dur))),
+        "cuts": len(cut_times) + 1,
+        "beats_found": len(beats),
+        "video_url": f"/api/tasks/{new_id}/video?token={tok}",
+        "download_url": f"/api/tasks/{new_id}/video?token={tok}&download=1",
     }
 
 
