@@ -903,7 +903,7 @@ body.inspector-collapsed .splitter { overflow: hidden; opacity: 0; pointer-event
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 10px;
+  padding: 8px 9px;
   border-radius: 12px;
   border: 1px solid var(--line);
   background: #111318;
@@ -913,6 +913,17 @@ body.inspector-collapsed .splitter { overflow: hidden; opacity: 0; pointer-event
   min-width: 0;
   transition: border-color 0.18s, background 0.18s, transform 0.15s var(--ease);
 }
+.sheet-trigger .st-thumb {
+  display: none;
+  width: 30px;
+  height: 22px;
+  border-radius: 5px;
+  object-fit: cover;
+  flex: none;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+.sheet-trigger.has-thumb .st-thumb { display: block; }
+.sheet-trigger.has-thumb .st-ico { display: none; }
 .sheet-trigger:hover {
   border-color: var(--line-strong);
   background: #171920;
@@ -987,7 +998,181 @@ body.inspector-collapsed .splitter { overflow: hidden; opacity: 0; pointer-event
   overflow: hidden;
   animation: sheetUp 0.24s var(--ease);
 }
-.sheet-panel.wide { width: min(680px, 100%); }
+.sheet-panel.wide { width: min(740px, 100%); }
+.sheet-footer {
+  padding: 11px 16px 14px;
+  border-top: 1px solid var(--line);
+  background: #0e1015;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: none;
+}
+
+/* ShotDeck Visual Cinema Lookbook (24 Real 35mm Reference Frames!) */
+.lb-presets-strip {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 0;
+  scrollbar-width: none;
+}
+.lb-presets-strip::-webkit-scrollbar { display: none; }
+.lb-presets-strip .chip { flex: none; }
+
+.lb-cat-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #0c0d11;
+  border: 1px solid var(--line);
+}
+.lb-cat-tab {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-2);
+  padding: 7px 6px;
+  border-radius: 8px;
+  font: 600 11.5px var(--font-sans);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  transition: all 0.16s;
+}
+.lb-cat-tab b {
+  font: 600 9.5px var(--font-mono);
+  opacity: 0.55;
+}
+.lb-cat-tab:hover { color: #fff; background: rgba(255, 255, 255, 0.04); }
+.lb-cat-tab.active {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #fff;
+}
+
+.lookbook-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+.lb-ref-card {
+  position: relative;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
+  background: #14161b;
+  color: var(--text);
+  padding: 0;
+  overflow: hidden;
+  cursor: pointer;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  transition: border-color 0.18s, transform 0.16s var(--ease), box-shadow 0.18s;
+}
+.lb-ref-card:hover { border-color: rgba(255, 255, 255, 0.28); transform: translateY(-1px); }
+.lb-ref-card.active {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.85), 0 8px 24px rgba(0, 0, 0, 0.48);
+}
+.lb-ref-media {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  background: #0a0b0e;
+  overflow: hidden;
+}
+.lb-ref-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.35s var(--ease);
+}
+.lb-ref-card:hover .lb-ref-media img { transform: scale(1.05); }
+.lb-ref-tech {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(8, 9, 12, 0.78);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font: 600 8.5px/1.2 var(--font-mono);
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.88);
+  pointer-events: none;
+}
+.lb-ref-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #090a0d;
+  display: none;
+  place-items: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
+}
+.lb-ref-card.active .lb-ref-check { display: grid; }
+.lb-ref-check svg { width: 11px; height: 11px; stroke: currentColor; fill: none; stroke-width: 2.8; }
+.lb-ref-info {
+  padding: 7px 9px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lb-ref-info strong {
+  font-size: 11.5px;
+  font-weight: 680;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lb-ref-info span {
+  font-size: 10px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lb-selected-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  min-height: 22px;
+}
+.lb-sel-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  font: 600 10.5px var(--font-sans);
+  color: #fff;
+}
+.lb-sel-pill button {
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  padding: 0;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.lb-sel-pill button:hover { color: #fff; }
 .sheet-grab {
   display: none;
   width: 38px;
@@ -1028,6 +1213,7 @@ body.inspector-collapsed .splitter { overflow: hidden; opacity: 0; pointer-event
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 }
+.sheet-body > * { flex-shrink: 0; }
 
 /* ---------- MONOCHROME ARRI / SONY CINEMA VIEWFINDER CAMERA CARDS ---------- */
 .camera-grid {
@@ -1061,33 +1247,51 @@ body.inspector-collapsed .splitter { overflow: hidden; opacity: 0; pointer-event
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.28);
 }
 
-/* Minimalist ARRI / Sony Cinema Monochrome Viewfinder Schematic */
+/* Real Blender 5.3 Ray-Traced 3D Animated Camera Previews + Minimal ARRI HUD */
 .cam-vf {
   position: relative;
-  height: 74px;
+  aspect-ratio: 16 / 9;
   width: 100%;
-  background: #0c0d10;
+  background: #0a0b0e;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   overflow: hidden;
 }
-.cam-vf svg {
+.cam-vf-3d img {
   width: 100%;
   height: 100%;
+  object-fit: cover;
   display: block;
 }
-.vf-code {
+.cam-vf-3d::after {
+  content: "";
   position: absolute;
-  top: 5px;
-  left: 7px;
-  padding: 1px 4px;
-  border-radius: 3px;
-  background: rgba(12, 13, 16, 0.92);
-  font: 600 8px/1 var(--font-mono);
-  letter-spacing: 0.08em;
-  color: rgba(255, 255, 255, 0.42);
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.42) 0%, transparent 32%, transparent 72%, rgba(0, 0, 0, 0.45) 100%);
   pointer-events: none;
 }
-.cam-card.active .vf-code { color: rgba(255, 255, 255, 0.78); }
+.vf-hud {
+  position: absolute;
+  inset: 5px 6px auto 6px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  pointer-events: none;
+}
+.vf-hud span {
+  padding: 1.5px 4.5px;
+  border-radius: 3px;
+  background: rgba(8, 9, 12, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font: 600 8px/1.15 var(--font-mono);
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.85);
+}
+.cam-card.active .vf-hud span {
+  border-color: rgba(255, 255, 255, 0.42);
+  color: #ffffff;
+}
 
 .vf-br { fill: none; stroke: rgba(255, 255, 255, 0.18); stroke-width: 1; stroke-linecap: square; }
 .vf-path { fill: none; stroke: rgba(255, 255, 255, 0.36); stroke-width: 1.1; stroke-dasharray: 3 3; }
@@ -2990,7 +3194,13 @@ input[type="file"] { display: none; }
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
-  .cam-vf { height: 70px; }
+  .lookbook-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .lb-cat-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+  .lb-cat-tab { font-size: 11px; padding: 6px 5px; }
+  .sheet-footer { padding: 10px 14px calc(12px + var(--safe-bottom)); }
   .cam-meta { padding: 7px 8px 8px; gap: 5px; }
   .cam-title { font-size: 11.5px; }
   .cam-desc { font-size: 10px; }

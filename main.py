@@ -3011,7 +3011,7 @@ def is_allowed(user_id: int) -> bool:
 
 def main_menu_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="Открыть Lilmonako Studio 10.0", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=100")),
+        InlineKeyboardButton(text="Открыть Lilmonako Studio 11.0", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=110")),
     ]])
 
 
@@ -3070,7 +3070,7 @@ async def on_web_app_data(message: Message):
 async def setup_menu(bot: Bot) -> None:
     try:
         await bot.set_chat_menu_button(
-            menu_button=MenuButtonWebApp(text="Студия", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=100"))
+            menu_button=MenuButtonWebApp(text="Студия", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=110"))
         )
     except Exception as exc:
         print("menu button setup failed:", exc)
@@ -3144,7 +3144,7 @@ async def lifespan(app: FastAPI):
 
 # ---------------------------------------------------------------- FastAPI
 
-app = FastAPI(title="Lilmonako Studio Pro 10.0", lifespan=lifespan)
+app = FastAPI(title="Lilmonako Studio Pro 11.0", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -3164,7 +3164,7 @@ async def health():
     gem_ok = bool(get_gemini_key())
     return {
         "ok": True,
-        "version": "10.0",
+        "version": "11.0",
         "happywan": bool(DASHSCOPE_API_KEY and WORKSPACE_ID),
         "kling": fal_ok,
         "seedance": fal_ok,
