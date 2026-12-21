@@ -1,15 +1,18 @@
-# Lilmonako Studio Pro 11.0 — ShotDeck Cinema Lookbook & Blender 3D Motion Edition
+# Lilmonako Studio Pro 11.0 — ShotDeck Cinema Lookbook + 3D Motion Edition
 
-Личная AI-киностудия и видеоредактор уровня Apple Pro / ShotDeck / CapCut для Telegram Mini App и ПК (`/web`):
+Личная AI-киностудия и видеоредактор уровня Apple Pro / DaVinci Resolve / ShotDeck / CapCut для Telegram Mini App и ПК (`/web`):
 
-- **Визуальный кино-лукбук ShotDeck (24 фотореалистичных 35mm референса в `static/refs/`):**
-  - **Свет и трассировка лучей (8 кадров):** Золотой час, Трассировка / God Rays, Неон и отражения SSR, Объёмный туман с фарами, Нуар / Кьяроскуро, Контровой Rim-силуэт, Ночной натрий 2200K, Каустика воды и призмы.
-  - **Туман и физика среды (6 кадров):** Ливень и капли на оптике, Кинодымка (Hazer), Песчаная буря, Искры и пепел, Зеркальные мокрые лужи SSR, Галяция 35mm и анаморфотный блик.
-  - **Крупность плана (6 кадров):** Экстра-крупный ECU (100mm Macro), Крупный (85mm), Средний (50mm), Общий (24mm), Героический снизу (21mm), Сверху 90° (God's Eye).
-  - **Киноплёнка и оптика (4 кадра):** ARRI Alexa 35, Kodak Vision3 500T, Panavision Anamorphic 2.39:1, 16mm / VHS 90s.
-  - **5 кино-пресетов в 1 клик:** `Blade Runner 2049`, `The Batman Noir`, `Dune Desert`, `Euphoria Prism`, `Drive Midnight` — работает в обеих студиях (**Видео** и **Nano Banana Фото**).
-- **9 настоящих 3D-анимаций движений камеры (Blender 5.3 Cycles GPU в `static/refs/cam/`):**
-  - Живые зацикленные WebP-рендеры с реальным 3D-параллаксом, отражениями и траекториями (`Dolly In`, `Pull Back`, `360° Orbit`, `FPV Dive`, `Crash Zoom 20→116mm`, `Jib Crane`, `Handheld 50mm`, `Bullet Time`, `Side Track` с передним планом).
-- **Таймлайн в стиле CapCut + надёжное скачивание:**
-  - Бирюзовая `V1` с плёнкой кадров и аудиоволной, синие многодорожечные `A1..A6` с живыми волнами и перетаскиваемыми белыми кружками Fade In/Out (`afade`), полый белый курсор + жёлтая линия наведения, универсальный загрузчик (Telegram `downloadFile` / `openLink` / Blob на ПК + кнопка «В Telegram»).
-- **AI Автомонтаж (`Авто`) + Видеостудия (HappyWan Prime до 50 фото, Kling 3.0 Pro, Seedance 2.0, Nano Banana).**
+- **ShotDeck Cinema Lookbook (26 эталонных 35mm кадров GPT Image в `static/media/lookbook/`):**
+  - **Свет (8):** Chiaroscuro / Low-Key, Neon Noir Wet, Golden Hour Backlit, Sodium Vapor Night, Overcast Soft (Fincher), Overhead Top-Down, Practical / Headlights, Direct Flash.
+  - **Оптика (7):** 16mm Ultra-Wide, 24mm Anamorphic, 35mm Classic Cinema, 50mm Natural Eye, 85mm Portrait Tele, 100mm Macro, SnorriCam / Body Rig.
+  - **Плёнка и цвет (6):** Kodak Vision3 500T, Kodak 2383 Print, CineStill 800T Halation, 16mm Gritty, Bleach Bypass, High-Contrast B&W.
+  - **Композиция (5):** Extreme Wide (EWS), Medium Two-Shot, Tight Close-Up, Low-Angle Hero, Dutch Angle.
+  - Живой поиск по всем 26 карточкам, превью русских описаний и английских тегов промпта при наведении, 5 кино-пресетов в 1 клик.
+- **9 реальных 3D-превью движений камеры (Blender 5.3 + FFmpeg H.264 в `static/media/cam/`):**
+  - Ультралёгкие зацикленные MP4 (`480px`, `24fps`, `-movflags +faststart`, 21–82 КБ каждый) с автопаузой вне экрана через `IntersectionObserver`.
+- **«Рецепт кадра» + Типизированные роли референсов + ShotDeck Color DNA:**
+  - Полоса `[Свет] [Оптика] [Плёнка] [Камера]` прямо над полем сценария с мини-превью и авто-подмешиванием в промпт при генерации.
+  - Клик по роли на любом фото-референсе переключает: `Персонаж` / `Локация` / `Свет/Цвет` / `Одежда/Объект` / `Композиция` с авто-привязкой `@ImageN`.
+  - Автоматический экстрактор 5 доминантных HEX-цветов (`Color DNA`) на `<canvas>` из любого фото или карточки света.
+- **Дизайн «дорогой инструмент» + чистая монтажка FFmpeg:**
+  - Матовый графит `#0B0C0E` (нейтральный фон без красной засветки при цветокоре), монохромный логотип, контрастные белые CTA `#F5F5F7`, расширенный редактор сценария («Развернуть»), пустой экран монтажа с быстрой загрузкой последних 3 видео, русские подписи и live-превью FX-ударов при наведении, перевод ошибок API на русский и `asyncio.Semaphore(1)` на бэкенде для стабильной работы Railway.

@@ -217,9 +217,13 @@
     cameraCues: [],
     cameraLens: '',
     cameraPace: 'cinematic',
-    sceneLook: { light: null, atmo: null, shot: null, film: null },
+    sceneLook: { light: null, lens: null, stock: null, comp: null },
     lookbookCat: 'light',
+    lookbookQuery: '',
     lookbookTarget: 'video',
+    colorDna: [],
+    colorDnaSource: '',
+    colorDnaPinned: false,
     mentionOpen: false,
     mentionIdx: 0,
     mentionStart: -1,
@@ -420,20 +424,86 @@
     }
   }
 
-  // Floating Sheets (Camera, Scene/Lighting, AI Director)
+  // Human-readable Russian error translator (mirrors backend humanize_api_error)
+  function humanizeError(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return 'Неизвестная ошибка генерации.';
+    const low = s.toLowerCase();
+    if (low.includes('facedetectionsuspect') || low.includes('faceerror') || low.includes('public figure') || low.includes('likeness')) {
+      return 'Фильтр безопасности лиц отклонил кадр или текст. Уберите упоминание реальной знаменитости или замените фото-референс.';
+    }
+    if (low.includes('nsfw') || low.includes('safety') || low.includes('moderation') || low.includes('content_policy') || low.includes('sensitive') || low.includes('prohibited')) {
+      return 'Фильтр модерации отклонил запрос. Смягчите формулировки или замените референс-изображение.';
+    }
+    if (low.includes('429') || low.includes('rate limit') || low.includes('too many requests') || low.includes('quota') || low.includes('exhausted')) {
+      return 'Превышен лимит запросов провайдера (429). Подождите минуту и повторите попытку.';
+    }
+    if (low.includes('insufficient') || low.includes('balance') || low.includes('credit') || low.includes('payment') || low.includes('402')) {
+      return 'Недостаточно средств или кредитов на балансе API-провайдера.';
+    }
+    if (low.includes('401') || low.includes('403') || low.includes('unauthorized') || low.includes('invalid api key') || low.includes('api_key_invalid')) {
+      return 'Неверный или истёкший API-ключ. Проверьте ключи в Настройках студии.';
+    }
+    if (low.includes('timeout') || low.includes('timed out') || low.includes('504') || low.includes('502')) {
+      return 'Сервер нейросети не ответил вовремя (таймаут). Попробуйте запустить генерацию ещё раз.';
+    }
+    if (s.includes('{') && s.includes('}') && s.includes('"message"')) {
+      const m = s.match(/"message"\s*:\s*"([^"]+)"/);
+      if (m && m[1]) return `Ошибка нейросети: ${m[1].slice(0, 180)}`;
+    }
+    return s.length > 220 ? `${s.slice(0, 217)}…` : s;
+  }
+
+  // Floating Sheets (Camera, Scene/Lighting, AI Director) + 3D Camera MP4 Observer
+  let _camVidObserver = null;
+  function syncCameraVideosPlayback() {
+    const sheet = $('cameraSheet');
+    const isOpen = Boolean(sheet && sheet.classList.contains('open'));
+    qsa('#cameraGrid video').forEach((v) => {
+      if (!isOpen) {
+        try { v.pause(); } catch (_) {}
+      } else if (v.dataset.inView !== '0') {
+        v.play().catch(() => {});
+      }
+    });
+  }
+
+  function initCameraVideoObserver() {
+    const videos = qsa('#cameraGrid video');
+    if (!videos.length) return;
+    if ('IntersectionObserver' in window) {
+      _camVidObserver = new IntersectionObserver((entries) => {
+        const sheetOpen = Boolean($('cameraSheet') && $('cameraSheet').classList.contains('open'));
+        entries.forEach((en) => {
+          const v = en.target;
+          v.dataset.inView = en.isIntersecting ? '1' : '0';
+          if (en.isIntersecting && sheetOpen) v.play().catch(() => {});
+          else { try { v.pause(); } catch (_) {} }
+        });
+      }, { threshold: 0.12 });
+      videos.forEach((v) => {
+        v.dataset.inView = '1';
+        _camVidObserver.observe(v);
+      });
+    }
+  }
+
   function openSheet(id) {
     const el = $(id);
     if (!el) return;
     closeAllSheets();
     el.classList.add('open');
+    if (id === 'cameraSheet') syncCameraVideosPlayback();
     haptic('light');
   }
   function closeSheet(id) {
     const el = $(id);
     if (el) el.classList.remove('open');
+    if (id === 'cameraSheet') syncCameraVideosPlayback();
   }
   function closeAllSheets() {
     qsa('.sheet-backdrop.open').forEach((s) => s.classList.remove('open'));
+    syncCameraVideosPlayback();
   }
 
   function updateCameraTriggerSummary() {
@@ -445,9 +515,14 @@
     btn.classList.toggle('has-value', hasCustom);
     if (thumb) {
       if (state.cameraCues.length > 0 && state.cameraCues[0].move) {
-        thumb.src = `/static/refs/cam/${state.cameraCues[0].move}.webp`;
+        const nextSrc = `/static/media/cam/${state.cameraCues[0].move}.mp4`;
+        if (thumb.getAttribute('src') !== nextSrc) {
+          thumb.src = nextSrc;
+          thumb.play().catch(() => {});
+        }
         btn.classList.add('has-thumb');
       } else {
+        thumb.pause();
         thumb.removeAttribute('src');
         btn.classList.remove('has-thumb');
       }
@@ -457,10 +532,11 @@
     } else if (state.cameraCues.length > 1) {
       sub.textContent = `${state.cameraCues.length} плана${state.cameraLens ? ` · ${state.cameraLens}` : ''}`;
     } else if (state.cameraLens) {
-      sub.textContent = `${state.cameraLens} · ${state.cameraPace === 'slow' ? 'Медл' : (state.cameraPace === 'dynamic' ? 'Драйв' : 'Кино')}`;
+      sub.textContent = `${state.cameraLens} · ${state.cameraPace === 'slow' ? 'Медленно' : (state.cameraPace === 'dynamic' ? 'Драйв' : 'Кино')}`;
     } else {
       sub.textContent = 'Авто · Кино';
     }
+    renderShotRecipeBar();
   }
 
   function haptic(kind = 'light') {
@@ -610,8 +686,8 @@
   // ---------------- Resizable Splitter & Modes ----------------
 
   function initSplitter() {
-    const savedW = parseInt(safeStore.get('lm_inspector_w', '450'), 10);
-    if (!isNaN(savedW) && savedW >= 340 && savedW <= 760) {
+    const savedW = parseInt(safeStore.get('lm_inspector_w', '500'), 10);
+    if (!isNaN(savedW) && savedW >= 360 && savedW <= 760) {
       document.documentElement.style.setProperty('--inspector-w', `${savedW}px`);
     }
     if (safeStore.get('lm_inspector_collapsed', '0') === '1') {
@@ -631,8 +707,8 @@
       });
       splitter.addEventListener('pointermove', (e) => {
         if (!dragging) return;
-        const maxW = Math.max(400, Math.min(760, window.innerWidth - 400));
-        const w = Math.max(340, Math.min(maxW, Math.round(e.clientX)));
+        const maxW = Math.max(440, Math.min(760, window.innerWidth - 400));
+        const w = Math.max(360, Math.min(maxW, Math.round(e.clientX)));
         document.documentElement.style.setProperty('--inspector-w', `${w}px`);
       });
       const stopDrag = () => {
@@ -645,8 +721,8 @@
       splitter.addEventListener('pointerup', stopDrag);
       splitter.addEventListener('pointercancel', stopDrag);
       splitter.addEventListener('dblclick', () => {
-        document.documentElement.style.setProperty('--inspector-w', '450px');
-        safeStore.set('lm_inspector_w', '450');
+        document.documentElement.style.setProperty('--inspector-w', '500px');
+        safeStore.set('lm_inspector_w', '500');
         toast('Ширина панелей сброшена');
       });
     }
@@ -686,7 +762,9 @@
       if (!state.sfxLoaded && state.authed) loadSfxLibrary();
       if (!state.lutsLoaded && state.authed) loadUserLuts();
       renderOverlayGalleryStrip();
+      renderMontageQuickPicks();
       renderNleTimeline();
+      if ($('vaultCol')) $('vaultCol').scrollTop = 0;
     } else {
       if (state.edPlaying) stopEditorPlayback();
       if (mode === 'auto') {
@@ -730,8 +808,13 @@
   function syncStageVisibility() {
     const showEd = state.mode === 'montage';
     $('editorMonitor').classList.toggle('show', showEd);
-    if (showEd) $('cinemaStage').classList.remove('show');
-    else renderCinemaStage();
+    if (showEd) {
+      $('cinemaStage').classList.remove('show');
+      if ($('studioWelcomeHero')) $('studioWelcomeHero').classList.remove('show');
+      renderMontageQuickPicks();
+    } else {
+      renderCinemaStage();
+    }
   }
 
   // ---------------- Settings Modal ----------------
@@ -1363,69 +1446,316 @@
     haptic('light');
   }
 
-  // ShotDeck Visual Cinema Lookbook (24 Real 35mm Reference Frames + 5 Curated Film Moods)
+  // ShotDeck Cinema Lookbook (26 Real 35mm GPT Image Cards + 5 Curated Film Moods)
   const SHOTDECK_LOOKS = {
     light: [
-      { id: 'golden_hour', label: 'Золотой час', desc: 'Тёплый контровой закат и пыль', tech: '3200K · BACKLIT', img: '/static/refs/light_golden_hour.webp', prompt: 'warm golden hour backlit sunlight, low amber sunbeams, long sculptural shadows, floating golden dust motes' },
-      { id: 'god_rays', label: 'Трассировка / God Rays', desc: 'Жёсткие объёмные лучи в дымке', tech: 'VOLUMETRIC · RAY', img: '/static/refs/light_god_rays.webp', prompt: 'physically based ray-traced volumetric god rays, intense directional shafts of light piercing dark smoky architecture, visible dust scattering' },
-      { id: 'neon_wet', label: 'Неон и отражения', desc: 'Циан и кармин на мокром асфальте', tech: 'SSR · NEON RAIN', img: '/static/refs/light_neon_wet.webp', prompt: 'moody nocturnal cyberpunk neon lighting, vibrant cyan and crimson reflections ray-traced sharply across wet black asphalt puddles and skin' },
-      { id: 'volumetric_fog', label: 'Объёмный туман', desc: 'Плотная синяя дымка и лучи фар', tech: 'FOG · 5600K', img: '/static/refs/light_volumetric_fog.webp', prompt: 'dense cold blue-teal volumetric fog enveloping the scene, glowing diffused headlight beams cutting through heavy atmospheric mist' },
-      { id: 'chiaroscuro', label: 'Нуар / Кьяроскуро', desc: 'Жёсткий контраст и тени жалюзи', tech: 'LOW-KEY · SPLIT', img: '/static/refs/light_chiaroscuro.webp', prompt: 'high-contrast film noir chiaroscuro lighting, razor-sharp venetian blind shadow geometry, hard single-source silver key light, deep velvety blacks' },
-      { id: 'rim_silhouette', label: 'Контровой Rim', desc: 'Бритвенный контур света на чёрном', tech: 'RIM · NEG FILL', img: '/static/refs/light_rim_silhouette.webp', prompt: 'dramatic razor-thin silver backlight rim carving out the subject silhouette against pitch-dark smoky obsidian backdrop, heavy negative fill' },
-      { id: 'sodium_night', label: 'Ночной натрий', desc: 'Тёплые фонари против синей ночи', tech: '2200K · SODIUM', img: '/static/refs/light_sodium_night.webp', prompt: 'gritty urban midnight avenue lit by warm 2200K amber sodium vapor streetlamps contrasting against deep cold midnight-blue shadows' },
-      { id: 'caustics_prism', label: 'Каустика и призмы', desc: 'Блики воды и преломление света', tech: 'CAUSTICS · PRISM', img: '/static/refs/light_caustics_prism.webp', prompt: 'ray-traced shimmering aquatic water caustics and delicate refractive glass prism rainbow flares dancing across skin and dark shadows' },
+      { id: 'chiaroscuro', label: 'Chiaroscuro / Low-Key', desc: 'Жёсткий боковой луч и глубокие бархатные тени', tech: 'LOW-KEY · SPLIT', img: '/static/media/lookbook/chiaroscuro.webp', prompt: 'high-contrast chiaroscuro low-key lighting, hard single directional side key light carving dramatic deep velvety shadows across the face' },
+      { id: 'neon_noir', label: 'Neon Noir Wet', desc: 'Мокрый асфальт, бирюза + красный неон и галяция', tech: 'NEON · HALATION', img: '/static/media/lookbook/neon_noir.webp', prompt: 'moody neon noir night rain lighting, glossy wet asphalt reflecting cyan-teal and crimson neon signage with subtle red film halation' },
+      { id: 'golden_backlit', label: 'Golden Hour Backlit', desc: 'Контровое закатное солнце и золотой контур', tech: '3200K · BACKLIT', img: '/static/media/lookbook/golden_backlit.webp', prompt: 'warm golden hour backlit sunlight, luminous amber rim light glowing along shoulders and hair, floating dust motes, long low shadows' },
+      { id: 'sodium_night', label: 'Sodium Vapor Night', desc: 'Ночная улица, янтарные натриевые фонари', tech: '2200K · SODIUM', img: '/static/media/lookbook/sodium_night.webp', prompt: 'gritty urban night street lit by warm 2200K amber sodium-vapor streetlights contrasting against deep slate-blue midnight shadows' },
+      { id: 'overcast_soft', label: 'Overcast Soft (Fincher)', desc: 'Холодный рассеянный пасмурный свет и контроль теней', tech: 'SOFT · FINCHER', img: '/static/media/lookbook/overcast_soft.webp', prompt: 'cool desaturated overcast soft diffused daylight, Fincher-style restrained tonal palette, subtle controlled shadows and crisp micro-contrast' },
+      { id: 'top_down', label: 'Overhead Top-Down', desc: 'Жёсткий верхний свет, глубокие тени под глазами', tech: 'TOP-DOWN · HARD', img: '/static/media/lookbook/top_down.webp', prompt: 'stark overhead top-down practical pool of light, dramatic sculptural shadows beneath brows and cheekbones, dark atmospheric falloff' },
+      { id: 'practical_lights', label: 'Practical / Headlights', desc: 'Фары, лампа, неон и свет прямо внутри кадра', tech: 'PRACTICAL · MOTIVATED', img: '/static/media/lookbook/practical_lights.webp', prompt: 'motivated practical in-frame light sources, glowing car headlights and warm tungsten bedside lamp illuminating misty night air' },
+      { id: 'direct_flash', label: 'Direct Flash', desc: 'Жёсткая вспышка в лоб, клиповый и документальный вайб', tech: 'ON-CAM · FLASH', img: '/static/media/lookbook/direct_flash.webp', prompt: 'raw direct on-camera xenon flash photography look, punchy specular highlights, tight crisp shadow behind subject, music-video 35mm energy' },
     ],
-    atmo: [
-      { id: 'heavy_rain', label: 'Ливень и капли', desc: 'Контровые струи дождя и брызги', tech: 'BACKLIT RAIN', img: '/static/refs/atmo_heavy_rain.webp', prompt: 'torrential backlit night rain falling in sharp diagonal streaks, glistening wet specular splashes and foreground raindrop bokeh' },
-      { id: 'cinema_haze', label: 'Кинодымка (Hazer)', desc: 'Мягкая глубина слоёв и свечение', tech: 'THEATRICAL HAZE', img: '/static/refs/atmo_cinema_haze.webp', prompt: 'subtle theatrical hazer mist filling the air, glowing soft practical tungsten lamps creating lush multi-layered atmospheric depth' },
-      { id: 'sandstorm', label: 'Песчаная буря', desc: 'Плотные облака золотой пыли', tech: 'DUST · DUNE', img: '/static/refs/atmo_sandstorm.webp', prompt: 'monumental swirling amber desert sandstorm, thick airborne dust clouds catching harsh low sunlight, hazy desert horizon' },
-      { id: 'embers_ash', label: 'Искры и пепел', desc: 'Огненные искры в медленном боке', tech: 'EMBERS · BOKEH', img: '/static/refs/atmo_embers_ash.webp', prompt: 'glowing fiery orange embers and drifting dark volcanic ash floating in slow-motion with creamy shallow depth-of-field bokeh' },
-      { id: 'wet_mirror', label: 'Мокрый асфальт', desc: 'Зеркальные лужи и рябь трассировки', tech: 'MIRROR · SSR', img: '/static/refs/atmo_wet_mirror.webp', prompt: 'ultra-reflective rain-slicked dark mirror puddles reflecting neon city lights upside down with crisp ray-traced water ripples' },
-      { id: 'anamorphic_flare', label: 'Галяция и блики', desc: 'Синяя полоса и 35mm ореол', tech: 'FLARE · HALATION', img: '/static/refs/atmo_anamorphic_flare.webp', prompt: 'authentic horizontal cyan anamorphic lens streak flare and subtle 35mm red-orange film halation blooming around bright specular highlights' },
+    lens: [
+      { id: 'lens_16mm', label: '16mm Ultra-Wide', desc: 'Экстремально широкий угол и драматичная глубина', tech: '16MM · ULTRA-WIDE', img: '/static/media/lookbook/lens_16mm.webp', prompt: 'shot on 16mm ultra-wide cinema lens, dramatic exaggerated perspective, towering architectural lines and immersive spatial depth' },
+      { id: 'lens_24mm_ana', label: '24mm Anamorphic', desc: 'Овальное боке и синие горизонтальные блики', tech: '24MM · ANAMORPHIC', img: '/static/media/lookbook/lens_24mm_ana.webp', prompt: 'shot on 24mm Panavision anamorphic cinema lens, stretched vertical oval bokeh, organic cyan horizontal lens flare streak, 2.39:1 depth' },
+      { id: 'lens_35mm', label: '35mm Classic Cinema', desc: 'Золотой стандарт игрового кино и естественный объём', tech: '35MM · PRIME', img: '/static/media/lookbook/lens_35mm.webp', prompt: 'shot on classic 35mm cinema prime lens, balanced environmental storytelling, natural spatial proportion and silky background falloff' },
+      { id: 'lens_50mm', label: '50mm Natural Eye', desc: 'Человеческий взгляд и мягкое отделение от фона', tech: '50MM · T1.4', img: '/static/media/lookbook/lens_50mm.webp', prompt: 'shot on 50mm T1.4 cinema prime lens, true-to-eye human perspective, intimate subject presence and creamy shallow depth of field' },
+      { id: 'lens_85mm', label: '85mm Portrait Tele', desc: 'Портретный телевик, компрессия фона и боке', tech: '85MM · TELEPHOTO', img: '/static/media/lookbook/lens_85mm.webp', prompt: 'shot on 85mm telephoto cinema portrait lens, strong background compression, melting bokeh highlights and flattering facial geometry' },
+      { id: 'lens_100mm_macro', label: '100mm Macro', desc: 'Сверхкрупная макро-деталь, текстура и рефлексы', tech: '100MM · MACRO', img: '/static/media/lookbook/lens_100mm_macro.webp', prompt: 'shot on 100mm cinema macro lens, razor-thin focal plane revealing tactile skin pores, eye iris reflections and micro-textures' },
+      { id: 'lens_snorricam', label: 'SnorriCam / Body Rig', desc: 'Камера закреплена на герое, эффект субъективного транса', tech: 'SNORRI · RIG', img: '/static/media/lookbook/lens_snorricam.webp', prompt: 'shot on chest-mounted SnorriCam body rig with wide 21mm lens, subject locked dead-center while surrounding city blurs dynamically in motion' },
     ],
-    shot: [
-      { id: 'ecu_macro', label: 'Экстра-крупный ECU', desc: 'Макро-деталь, радужка, текстура', tech: '100MM · MACRO', img: '/static/refs/shot_ecu_macro.webp', prompt: 'extreme close-up 100mm macro detail shot revealing micro-textures and light reflections in the iris, razor-thin depth of field' },
-      { id: 'closeup', label: 'Крупный (Close-Up)', desc: 'Портрет 85mm с кремовым боке', tech: '85MM · T1.4', img: '/static/refs/shot_closeup.webp', prompt: 'intimate 85mm close-up cinema portrait filling the frame, expressive eyes, creamy heavily blurred bokeh background' },
-      { id: 'medium', label: 'Средний (Medium)', desc: 'Поясной киноплан 50mm', tech: '50MM · T2.0', img: '/static/refs/shot_medium.webp', prompt: 'classic 50mm waist-up medium cinema shot, natural eye-level blocking and balanced architectural headroom' },
-      { id: 'wide_est', label: 'Общий (Wide)', desc: 'Эпичный масштаб архитектуры 24mm', tech: '24MM · EWS', img: '/static/refs/shot_wide_est.webp', prompt: 'sweeping 24mm anamorphic extreme wide establishing shot dwarfing a solitary figure against colossal monolithic scale' },
-      { id: 'low_angle', label: 'Снизу (Hero Low)', desc: 'Героический нижний ракурс 21mm', tech: '21MM · LOW', img: '/static/refs/shot_low_angle.webp', prompt: 'dramatic worms-eye 21mm hero low-angle shot looking steeply upward against towering brutalist skyline and storm clouds' },
-      { id: 'top_down', label: 'Сверху (Gods Eye)', desc: 'Симметричный кадр ровно 90° вниз', tech: '90° OVERHEAD', img: '/static/refs/shot_top_down.webp', prompt: 'symmetrical 90-degree vertical top-down overhead shot capturing geometric ground patterns and long crisp shadows' },
+    stock: [
+      { id: 'stock_500t', label: 'Kodak Vision3 500T', desc: 'Киноплёнка 35mm, живое зерно и богатые тени', tech: '35MM · 500T', img: '/static/media/lookbook/stock_500t.webp', prompt: 'shot on Kodak Vision3 500T 35mm motion picture film, fine organic silver grain, rich teal-emerald shadows and smooth highlight roll-off' },
+      { id: 'stock_2383', label: 'Kodak 2383 Print', desc: 'Театральная кинопечать, сочный контраст и скинтон', tech: 'PRINT · 2383', img: '/static/media/lookbook/stock_2383.webp', prompt: 'graded on Kodak 2383 theatrical film print stock, deep rich blacks, dense jewel-tone highlights and warm cinematic skin rendition' },
+      { id: 'stock_800t', label: 'CineStill 800T Halation', desc: 'Ночная плёнка с фирменным красным ореолом вокруг огней', tech: '800T · HALATION', img: '/static/media/lookbook/stock_800t.webp', prompt: 'shot on CineStill 800T tungsten motion picture film, pronounced glowing red-orange halation blooming around practical night lights' },
+      { id: 'stock_16mm', label: '16mm Gritty', desc: 'Зернистая инди-плёнка 16mm, тёплая аналоговая фактура', tech: '16MM · GRITTY', img: '/static/media/lookbook/stock_16mm.webp', prompt: 'shot on gritty 16mm Arriflex analog film stock, coarse tactile film grain, gentle gate weave, raw indie-cinema color character' },
+      { id: 'stock_bleach', label: 'Bleach Bypass', desc: 'Серебристый десатурированный контраст (Se7en / Sicario)', tech: 'BLEACH · SILVER', img: '/static/media/lookbook/stock_bleach.webp', prompt: 'silver-retention bleach bypass film process, harshly increased contrast, desaturated muted steel-olive tones and crushed metallic blacks' },
+      { id: 'stock_bw', label: 'High-Contrast B&W', desc: 'Классический чёрно-белый серебряный монохром 35mm', tech: 'B&W · MONO', img: '/static/media/lookbook/stock_bw.webp', prompt: 'shot on Kodak Double-X 5222 high-contrast black and white 35mm film, luminous silver-gelatin highlights and deep dramatic monochrome contrast' },
     ],
-    film: [
-      { id: 'arri_35', label: 'ARRI Alexa 35', desc: 'Чистый кино-динамический диапазон', tech: 'DIGITAL CINEMA', img: '/static/refs/film_arri_35.webp', prompt: 'shot on ARRI Alexa 35 cinema camera, refined neutral skin tones, wide theatrical dynamic range and silky highlight roll-off' },
-      { id: 'kodak_500t', label: 'Kodak Vision3 500T', desc: 'Плёнка 35mm, зерно и тёплый тон', tech: '35MM · TUNGSTEN', img: '/static/refs/film_kodak_500t.webp', prompt: 'shot on Kodak Vision3 500T 35mm motion picture film, organic silver film grain, rich emerald-teal shadows and warm tungsten halation' },
-      { id: 'anamorphic_239', label: 'Panavision 2.39:1', desc: 'Овальное боке анаморфота', tech: 'ANAMORPHIC', img: '/static/refs/film_anamorphic_239.webp', prompt: 'shot on Panavision C-Series anamorphic cinema lenses, 2.39:1 widescreen framing, stretched vertical oval bokeh and subtle edge falloff' },
-      { id: 'vintage_16mm', label: '16mm / VHS 90s', desc: 'Аналоговая плёнка 90-х и зерно', tech: '16MM · ANALOG', img: '/static/refs/film_vintage_16mm.webp', prompt: 'shot on gritty 16mm vintage 1990s analog motion picture film, visible organic grain, subtle chromatic aberration and nostalgic color drift' },
+    comp: [
+      { id: 'comp_ews', label: 'Extreme Wide (EWS)', desc: 'Монументальный общий план, герой в масштабе среды', tech: 'EWS · SCALE', img: '/static/media/lookbook/comp_ews.webp', prompt: 'extreme wide establishing shot composition dwarfing the solitary figure inside vast architectural and atmospheric environmental scale' },
+      { id: 'comp_twoshot', label: 'Medium Two-Shot', desc: 'Классический диалоговый план на двоих с напряжением', tech: '2-SHOT · BLOCKING', img: '/static/media/lookbook/comp_twoshot.webp', prompt: 'cinematic medium two-shot dialogue framing with deliberate asymmetric blocking, balanced headroom and eye-line tension' },
+      { id: 'comp_closeup', label: 'Tight Close-Up', desc: 'Плотный эмоциональный крупный план на глаза и мимику', tech: 'CU · INTIMATE', img: '/static/media/lookbook/comp_closeup.webp', prompt: 'tight intimate close-up composition filling the frame with intense subtle gaze, micro-expression and shallow focus' },
+      { id: 'comp_lowhero', label: 'Low-Angle Hero', desc: 'Героический ракурс снизу вверх, мощь силуэта', tech: 'LOW · HERO', img: '/static/media/lookbook/comp_lowhero.webp', prompt: 'commanding low-angle hero framing looking steeply upward at the subject silhouette towering dramatically against the sky' },
+      { id: 'comp_dutch', label: 'Dutch Angle', desc: 'Заваленный горизонт, тревожное кинематографическое напряжение', tech: 'DUTCH · TILT', img: '/static/media/lookbook/comp_dutch.webp', prompt: 'unsettling tilted Dutch angle camera framing creating kinetic psychological tension and skewed architectural geometry' },
     ],
   };
 
+  const SHOTDECK_CAT_LABELS = { light: 'Свет', lens: 'Оптика', stock: 'Плёнка', comp: 'Композиция' };
+
   const SHOTDECK_FILM_PRESETS = {
-    br2049:   { label: 'Blade Runner 2049', light: 'god_rays',       atmo: 'cinema_haze',      shot: 'wide_est',  film: 'anamorphic_239' },
-    batman:   { label: 'The Batman Noir',   light: 'volumetric_fog', atmo: 'heavy_rain',       shot: 'low_angle', film: 'kodak_500t' },
-    dune:     { label: 'Dune Desert',       light: 'golden_hour',    atmo: 'sandstorm',        shot: 'wide_est',  film: 'arri_35' },
-    euphoria: { label: 'Euphoria Prism',    light: 'caustics_prism', atmo: 'anamorphic_flare', shot: 'closeup',   film: 'kodak_500t' },
-    drive:    { label: 'Drive Midnight',    light: 'neon_wet',       atmo: 'wet_mirror',       shot: 'medium',    film: 'anamorphic_239' },
+    br2049:   { label: 'Blade Runner 2049', light: 'sodium_night',   lens: 'lens_24mm_ana', stock: 'stock_2383',   comp: 'comp_ews' },
+    batman:   { label: 'The Batman Noir',   light: 'chiaroscuro',    lens: 'lens_35mm',     stock: 'stock_bleach', comp: 'comp_lowhero' },
+    dune:     { label: 'Dune Golden',       light: 'golden_backlit', lens: 'lens_16mm',     stock: 'stock_2383',   comp: 'comp_ews' },
+    euphoria: { label: 'Neon Night',        light: 'neon_noir',      lens: 'lens_50mm',     stock: 'stock_800t',   comp: 'comp_closeup' },
+    fincher:  { label: 'Fincher Overcast',  light: 'overcast_soft',  lens: 'lens_35mm',     stock: 'stock_500t',   comp: 'comp_twoshot' },
   };
+
+  const PHOTO_ROLES = [
+    { id: 'character',   label: 'Персонаж',      en: (n) => `keep character identity and facial likeness from @Image${n}` },
+    { id: 'location',    label: 'Локация',       en: (n) => `set inside environment and location from @Image${n}` },
+    { id: 'lighting',    label: 'Свет/Цвет',     en: (n) => `match lighting, atmosphere and color mood of @Image${n}` },
+    { id: 'object',      label: 'Одежда/Объект', en: (n) => `preserve outfit, styling and key object from @Image${n}` },
+    { id: 'composition', label: 'Композиция',    en: (n) => `follow framing and camera composition of @Image${n}` },
+  ];
+
+  function getPhotoRoleObj(roleId) {
+    return PHOTO_ROLES.find((r) => r.id === roleId) || PHOTO_ROLES[0];
+  }
 
   function findLookItem(cat, id) {
     if (!id || !SHOTDECK_LOOKS[cat]) return null;
     return SHOTDECK_LOOKS[cat].find((x) => x.id === id) || null;
   }
 
+  // ShotDeck Color DNA: extract 5 distinct dominant HEX colors via offscreen <canvas>
+  function rgbToHex(r, g, b) {
+    return '#' + [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('').toUpperCase();
+  }
+
+  function extractColorDna(imgSrc, sourceLabel = '') {
+    if (!imgSrc) return;
+    try {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          const c = document.createElement('canvas');
+          const w = 64, h = 40;
+          c.width = w; c.height = h;
+          const ctx = c.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(img, 0, 0, w, h);
+          const data = ctx.getImageData(0, 0, w, h).data;
+          const buckets = new Map();
+          for (let i = 0; i < data.length; i += 4) {
+            if (data[i + 3] < 128) continue;
+            const r = data[i], g = data[i + 1], b = data[i + 2];
+            const qr = r >> 4, qg = g >> 4, qb = b >> 4;
+            const key = (qr << 8) | (qg << 4) | qb;
+            let entry = buckets.get(key);
+            if (!entry) { entry = { r: 0, g: 0, b: 0, n: 0 }; buckets.set(key, entry); }
+            entry.r += r; entry.g += g; entry.b += b; entry.n += 1;
+          }
+          const sorted = Array.from(buckets.values())
+            .map((e) => ({ r: e.r / e.n, g: e.g / e.n, b: e.b / e.n, n: e.n }))
+            .sort((a, b) => b.n - a.n);
+          const picked = [];
+          const dist2 = (a, b) => (a.r - b.r) ** 2 + (a.g - b.g) ** 2 + (a.b - b.b) ** 2;
+          for (const minD of [2600, 1200, 400, 0]) {
+            for (const cand of sorted) {
+              if (picked.length >= 5) break;
+              if (picked.every((p) => dist2(p, cand) >= minD)) picked.push(cand);
+            }
+            if (picked.length >= 5) break;
+          }
+          picked.sort((a, b) => (0.299 * a.r + 0.587 * a.g + 0.114 * a.b) - (0.299 * b.r + 0.587 * b.g + 0.114 * b.b));
+          state.colorDna = picked.slice(0, 5).map((p) => rgbToHex(p.r, p.g, p.b));
+          state.colorDnaSource = sourceLabel || 'Референс';
+          renderColorDnaBar();
+        } catch (_) {}
+      };
+      img.src = imgSrc;
+    } catch (_) {}
+  }
+
+  function renderColorDnaBar() {
+    const bar = $('colorDnaBar');
+    if (!bar) return;
+    if (!state.colorDna.length) {
+      bar.classList.remove('show');
+      bar.innerHTML = '';
+      return;
+    }
+    bar.classList.add('show');
+    bar.innerHTML = `
+      <div class="dna-meta">
+        <strong>Color DNA</strong>
+        <span>${esc(state.colorDnaSource || 'Палитра')}</span>
+      </div>
+      <div class="dna-swatches">
+        ${state.colorDna.map((hex) => `<button type="button" class="dna-swatch" data-hex="${esc(hex)}" style="background:${esc(hex)}" title="Клик — скопировать ${esc(hex)}"><span>${esc(hex)}</span></button>`).join('')}
+      </div>
+      <button type="button" class="btn-xs${state.colorDnaPinned ? ' accent' : ''}" id="dnaAddPromptBtn" title="Вставить HEX-палитру в сценарий">${state.colorDnaPinned ? 'В промпте' : '+ В промпт'}</button>
+    `;
+    bar.querySelectorAll('.dna-swatch').forEach((sw) => {
+      sw.addEventListener('click', () => {
+        copyText(sw.dataset.hex);
+        haptic('selection');
+      });
+    });
+    const addBtn = $('dnaAddPromptBtn');
+    if (addBtn) {
+      addBtn.addEventListener('click', () => {
+        const snippet = `color palette: ${state.colorDna.join(', ')}`;
+        const ta = state.mode === 'image' ? $('nanoPrompt') : $('videoPrompt');
+        if (ta && !ta.value.includes(state.colorDna[0])) {
+          insertTokenAtPromptCursor(ta, snippet);
+        }
+        state.colorDnaPinned = true;
+        renderColorDnaBar();
+        haptic('light');
+        toast(`Палитра Color DNA добавлена: ${state.colorDna.slice(0, 3).join(' ')}…`);
+      });
+    }
+  }
+
+  // 4-Slot Shot Recipe Bar above Prompt: [Свет] [Оптика] [Плёнка] [Камера]
+  function renderShotRecipeBar() {
+    const bar = $('shotRecipeBar');
+    if (!bar) return;
+    const sl = state.sceneLook;
+    const lightIt = findLookItem('light', sl.light);
+    const lensIt = findLookItem('lens', sl.lens);
+    const stockIt = findLookItem('stock', sl.stock);
+    const camCue = state.cameraCues[0] || null;
+
+    const slots = [
+      {
+        key: 'light', title: 'Свет', item: lightIt,
+        media: lightIt ? `<img src="${esc(lightIt.img)}" alt="">` : '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>',
+        val: lightIt ? lightIt.label : 'Выбрать',
+      },
+      {
+        key: 'lens', title: 'Оптика', item: lensIt,
+        media: lensIt ? `<img src="${esc(lensIt.img)}" alt="">` : '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>',
+        val: lensIt ? lensIt.label : (state.cameraLens || 'Выбрать'),
+      },
+      {
+        key: 'stock', title: 'Плёнка', item: stockIt,
+        media: stockIt ? `<img src="${esc(stockIt.img)}" alt="">` : '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M17 5v14"/></svg>',
+        val: stockIt ? stockIt.label : 'Выбрать',
+      },
+      {
+        key: 'camera', title: 'Камера', item: camCue,
+        media: camCue ? `<video src="/static/media/cam/${esc(camCue.move)}.mp4" muted loop playsinline autoplay></video>` : '<svg viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3z"/></svg>',
+        val: camCue ? (state.cameraCues.length > 1 ? `${CAM_LABELS[camCue.move]} +${state.cameraCues.length - 1}` : (CAM_LABELS[camCue.move] || camCue.move)) : 'Выбрать',
+      },
+    ];
+
+    bar.innerHTML = slots.map((s) => `
+      <div class="recipe-slot${s.item ? ' filled' : ''}" role="button" tabindex="0" data-rslot="${s.key}" title="Настроить «${s.title}»">
+        <div class="recipe-slot-media">${s.media}</div>
+        <div class="recipe-slot-txt">
+          <span class="recipe-slot-k">${s.title}</span>
+          <span class="recipe-slot-v">${esc(s.val)}</span>
+        </div>
+        ${s.item ? `<button type="button" class="recipe-clear" data-rclear="${s.key}" title="Сбросить">×</button>` : ''}
+      </div>
+    `).join('');
+
+    bar.querySelectorAll('.recipe-slot').forEach((el) => {
+      const key = el.dataset.rslot;
+      const openSlot = () => {
+        if (key === 'camera') {
+          openSheet('cameraSheet');
+        } else {
+          state.lookbookTarget = 'video';
+          state.lookbookCat = key;
+          state.lookbookQuery = '';
+          if ($('lookbookSearch')) $('lookbookSearch').value = '';
+          qsa('#lookbookCatTabs .lb-cat-tab').forEach((x) => x.classList.toggle('active', x.dataset.lbcat === key));
+          renderLookbookGrid();
+          openSheet('sceneSheet');
+        }
+      };
+      el.addEventListener('click', (e) => {
+        if (e.target.closest('.recipe-clear')) return;
+        openSlot();
+      });
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSlot(); }
+      });
+    });
+
+    bar.querySelectorAll('.recipe-clear').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const k = btn.dataset.rclear;
+        if (k === 'camera') {
+          state.cameraCues = [];
+          renderCameraCues();
+        } else {
+          state.sceneLook[k] = null;
+          renderLookbookGrid();
+          updateSceneLookUI();
+        }
+        haptic('light');
+      });
+    });
+  }
+
+  function buildFinalPromptWithRecipe(rawPrompt, forVideo = true) {
+    let base = String(rawPrompt || '').trim();
+    const extras = [];
+    const low = base.toLowerCase();
+
+    // 1. Typed Photo Reference Role Bindings (for video multi-ref mode)
+    if (forVideo && state.genMode !== 't2v' && state.videoPhotos.length > 0) {
+      const roleBits = state.videoPhotos.map((p, idx) => {
+        const r = getPhotoRoleObj(p.role);
+        return r.en(idx + 1);
+      });
+      if (roleBits.length && !low.includes('keep character identity from @image')) {
+        extras.push(`References: ${roleBits.join(', ')}`);
+      }
+    }
+
+    // 2. Shot Recipe Lookbook Modifiers (Свет / Оптика / Плёнка / Композиция)
+    const sl = state.sceneLook;
+    ['comp', 'lens', 'light', 'stock'].forEach((cat) => {
+      const item = findLookItem(cat, sl[cat]);
+      if (item && item.prompt && !low.includes(item.prompt.slice(0, 26).toLowerCase())) {
+        extras.push(item.prompt);
+      }
+    });
+
+    // 3. Pinned Color DNA (if active and not already in text)
+    if (state.colorDnaPinned && state.colorDna.length && !low.includes(state.colorDna[0].toLowerCase())) {
+      extras.push(`dominant color palette: ${state.colorDna.join(', ')}`);
+    }
+
+    if (!extras.length) return base;
+    return base ? `${base}\n\n[Cinema Recipe] ${extras.join('; ')}.` : extras.join('; ') + '.';
+  }
+
   function renderLookbookGrid() {
     const grid = $('lookbookGrid');
     if (!grid) return;
-    const cat = state.lookbookCat || 'light';
-    const items = SHOTDECK_LOOKS[cat] || [];
-    const selectedId = state.sceneLook[cat];
-    grid.innerHTML = items.map((it) => {
-      const act = it.id === selectedId ? ' active' : '';
+    const q = (state.lookbookQuery || '').trim().toLowerCase();
+    let entries = [];
+    if (q) {
+      ['light', 'lens', 'stock', 'comp'].forEach((cat) => {
+        (SHOTDECK_LOOKS[cat] || []).forEach((it) => {
+          const hay = `${it.label} ${it.desc} ${it.tech} ${it.prompt} ${SHOTDECK_CAT_LABELS[cat]}`.toLowerCase();
+          if (hay.includes(q)) entries.push({ cat, it });
+        });
+      });
+    } else {
+      const cat = state.lookbookCat || 'light';
+      entries = (SHOTDECK_LOOKS[cat] || []).map((it) => ({ cat, it }));
+    }
+
+    if (!entries.length) {
+      grid.innerHTML = '<div style="grid-column:1/-1;padding:28px 12px;text-align:center;color:var(--text-3);font-size:12px">По запросу ничего не найдено. Попробуй: неон, 85mm, Kodak, макро, low-key</div>';
+      return;
+    }
+
+    grid.innerHTML = entries.map(({ cat, it }) => {
+      const act = state.sceneLook[cat] === it.id ? ' active' : '';
+      const catTag = q ? `${SHOTDECK_CAT_LABELS[cat].toUpperCase()} · ${it.tech}` : it.tech;
       return `
         <button type="button" class="lb-ref-card${act}" data-lbcat="${cat}" data-lbid="${esc(it.id)}">
           <div class="lb-ref-media">
             <img src="${esc(it.img)}" alt="${esc(it.label)}" loading="lazy">
-            <span class="lb-ref-tech">${esc(it.tech)}</span>
+            <span class="lb-ref-tech">${esc(catTag)}</span>
             <span class="lb-ref-check">${ICO.check}</span>
+            <div class="lb-ref-hover">
+              <div class="lb-ref-hover-ru">${esc(it.desc)}</div>
+              <div class="lb-ref-hover-tags">+ ${esc(it.prompt)}</div>
+            </div>
           </div>
           <div class="lb-ref-info">
             <strong>${esc(it.label)}</strong>
@@ -1433,11 +1763,16 @@
           </div>
         </button>`;
     }).join('');
+
     grid.querySelectorAll('.lb-ref-card').forEach((card) => {
       card.addEventListener('click', () => {
         const c = card.dataset.lbcat;
         const id = card.dataset.lbid;
         state.sceneLook[c] = (state.sceneLook[c] === id) ? null : id;
+        const picked = findLookItem(c, state.sceneLook[c]);
+        if (picked && (c === 'light' || c === 'stock')) {
+          extractColorDna(picked.img, picked.label);
+        }
         haptic('light');
         renderLookbookGrid();
         updateSceneLookUI();
@@ -1448,28 +1783,30 @@
   function applyFilmLookPreset(presetKey) {
     const p = SHOTDECK_FILM_PRESETS[presetKey];
     if (!p) return;
-    state.sceneLook = { light: p.light, atmo: p.atmo, shot: p.shot, film: p.film };
+    state.sceneLook = { light: p.light, lens: p.lens, stock: p.stock, comp: p.comp };
     qsa('#shotdeckPresets [data-film-preset]').forEach((b) => b.classList.toggle('active', b.dataset.filmPreset === presetKey));
+    const lightIt = findLookItem('light', p.light);
+    if (lightIt) extractColorDna(lightIt.img, p.label);
     renderLookbookGrid();
     updateSceneLookUI();
     haptic('light');
-    toast(`Пресет «${p.label}» выбран`);
+    toast(`Пресет «${p.label}» добавлен в Рецепт кадра`);
   }
 
   function updateSceneLookUI() {
     const sl = state.sceneLook;
-    const picked = ['light', 'atmo', 'shot', 'film'].map((cat) => ({ cat, item: findLookItem(cat, sl[cat]) })).filter((x) => x.item);
+    const picked = ['light', 'lens', 'stock', 'comp'].map((cat) => ({ cat, item: findLookItem(cat, sl[cat]) })).filter((x) => x.item);
     const labels = picked.map((x) => x.item.label);
     const sum = $('sceneLookSummary');
-    if (sum) sum.textContent = labels.length ? labels.slice(0, 2).join(' · ').slice(0, 24) : '24 рефа';
+    if (sum) sum.textContent = labels.length ? labels.slice(0, 2).join(' · ').slice(0, 26) : '26 рефов';
     const nanoSum = $('nanoLookSummary');
-    if (nanoSum) nanoSum.textContent = labels.length ? labels.join(' · ') : '24 визуальных референса · 1 клик в промпт';
+    if (nanoSum) nanoSum.textContent = labels.length ? labels.join(' · ') : '26 референсов ShotDeck · 1 клик в промпт';
 
     const trigger = $('openSceneSheetBtn');
     const thumb = $('sceneTriggerThumb');
     if (trigger) trigger.classList.toggle('has-value', picked.length > 0);
     if (thumb && trigger) {
-      const hero = findLookItem('light', sl.light) || findLookItem('atmo', sl.atmo) || findLookItem('shot', sl.shot) || findLookItem('film', sl.film);
+      const hero = findLookItem('light', sl.light) || findLookItem('lens', sl.lens) || findLookItem('stock', sl.stock) || findLookItem('comp', sl.comp);
       if (hero) {
         thumb.src = hero.img;
         trigger.classList.add('has-thumb');
@@ -1482,7 +1819,7 @@
     const pills = $('lbSelectedPills');
     if (pills) {
       if (!picked.length) {
-        pills.innerHTML = '<span style="font-size:11px;color:var(--text-3)">Выбирай любые референсы из 4 разделов — соберётся точный кино-промпт</span>';
+        pills.innerHTML = '<span style="font-size:11px;color:var(--text-3)">Выбранные карточки сразу попадают в «Рецепт кадра» и вшиваются в генерацию</span>';
       } else {
         pills.innerHTML = picked.map(({ cat, item }) => `<span class="lb-sel-pill">${esc(item.label)} <button type="button" data-rmlook="${cat}">×</button></span>`).join('');
         pills.querySelectorAll('[data-rmlook]').forEach((b) => {
@@ -1494,33 +1831,61 @@
         });
       }
     }
+    renderShotRecipeBar();
   }
 
   function addPhotoFiles(listKey, files, maxCount = null) {
     const limit = maxCount || (listKey === 'videoPhotos' ? getMaxVideoPhotos() : 6);
     const arr = state[listKey];
+    let lastAdded = null;
     for (const f of Array.from(files || [])) {
       if (!f) continue;
       if (arr.length >= limit) { toast(`Максимум ${limit} фото для текущей модели`); break; }
-      arr.push({ file: f, url: URL.createObjectURL(f), name: f.name || 'image.png' });
+      const defaultRole = PHOTO_ROLES[Math.min(arr.length, PHOTO_ROLES.length - 1)].id;
+      const entry = { file: f, url: URL.createObjectURL(f), name: f.name || 'image.png', role: defaultRole };
+      arr.push(entry);
+      lastAdded = { entry, idx: arr.length };
     }
-    if (listKey === 'videoPhotos') renderVideoThumbs();
-    else renderNanoThumbs();
+    if (listKey === 'videoPhotos') {
+      renderVideoThumbs();
+      if (lastAdded) extractColorDna(lastAdded.entry.url, `@Image${lastAdded.idx}`);
+    } else {
+      renderNanoThumbs();
+    }
   }
 
   function renderVideoThumbs() {
     const wrap = $('videoThumbs');
-    wrap.innerHTML = state.videoPhotos.map((p, idx) => `<div class="thumb" data-tidx="${idx}" title="Кликни, чтобы вставить @Image${idx + 1} в промпт"><img src="${esc(p.url)}" alt=""><span class="thumb-badge">${state.genMode === 'i2v' && idx === 0 ? 'A' : `@Image${idx + 1}`}</span><button type="button" class="thumb-rm" data-rm="${idx}">×</button>${state.videoPhotos.length > 1 ? `<div class="thumb-move"><button type="button" data-mv="${idx}" data-dir="-1">‹</button><button type="button" data-mv="${idx}" data-dir="1">›</button></div>` : ''}</div>`).join('');
+    wrap.innerHTML = state.videoPhotos.map((p, idx) => {
+      const roleObj = getPhotoRoleObj(p.role);
+      const roleBtn = state.genMode !== 'i2v'
+        ? `<button type="button" class="thumb-role" data-roleidx="${idx}" title="Нажми, чтобы переключить роль @Image${idx + 1} (Персонаж / Локация / Свет / Объект / Композиция)">${esc(roleObj.label)}</button>`
+        : '';
+      return `<div class="thumb" data-tidx="${idx}" title="Клик по фото — вставить @Image${idx + 1} в промпт"><img src="${esc(p.url)}" alt=""><span class="thumb-badge">${state.genMode === 'i2v' && idx === 0 ? 'A' : `@Image${idx + 1}`}</span><button type="button" class="thumb-rm" data-rm="${idx}">×</button>${state.videoPhotos.length > 1 ? `<div class="thumb-move"><button type="button" data-mv="${idx}" data-dir="-1">‹</button><button type="button" data-mv="${idx}" data-dir="1">›</button></div>` : ''}${roleBtn}</div>`;
+    }).join('');
     wrap.querySelectorAll('.thumb').forEach((card) => {
       const idx = parseInt(card.dataset.tidx, 10);
       card.addEventListener('click', (e) => {
-        if (e.target.closest('.thumb-rm') || e.target.closest('.thumb-move')) return;
+        if (e.target.closest('.thumb-rm') || e.target.closest('.thumb-move') || e.target.closest('.thumb-role')) return;
         const tag = `@Image${idx + 1}`;
         insertTokenAtPromptCursor($('videoPrompt'), tag);
+        if (state.videoPhotos[idx]) extractColorDna(state.videoPhotos[idx].url, tag);
         haptic('light');
         toast(`Отмечено в промпте: ${tag}`);
       });
     });
+    wrap.querySelectorAll('.thumb-role').forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const i = parseInt(b.dataset.roleidx, 10);
+      const item = state.videoPhotos[i];
+      if (!item) return;
+      const curIdx = PHOTO_ROLES.findIndex((r) => r.id === item.role);
+      const next = PHOTO_ROLES[(curIdx + 1) % PHOTO_ROLES.length];
+      item.role = next.id;
+      renderVideoThumbs();
+      haptic('selection');
+      toast(`@Image${i + 1} → ${next.label}`);
+    }));
     wrap.querySelectorAll('.thumb-rm').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); const i = parseInt(b.dataset.rm, 10); const it = state.videoPhotos[i]; if (it && it.file && it.url) URL.revokeObjectURL(it.url); state.videoPhotos.splice(i, 1); renderVideoThumbs(); }));
     wrap.querySelectorAll('[data-mv]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); const i = parseInt(b.dataset.mv, 10); const ni = i + parseInt(b.dataset.dir, 10); if (ni < 0 || ni >= state.videoPhotos.length) return; const t = state.videoPhotos[i]; state.videoPhotos[i] = state.videoPhotos[ni]; state.videoPhotos[ni] = t; renderVideoThumbs(); }));
     updateMediaCountUI();
@@ -1754,11 +2119,12 @@
   // ---------------- Submit Video / Nano Banana ----------------
 
   async function submitVideo() {
-    const prompt = $('videoPrompt').value.trim();
+    const rawPrompt = $('videoPrompt').value.trim();
     const gm = state.genMode;
     const hasSrcVid = Boolean(state.sourceVideo);
     if ((gm === 'v2v_edit' || gm === 'extend') && !hasSrcVid) { toast('Загрузи исходное видео или нажми «V2V» в галерее'); return; }
-    if (!prompt && !state.videoPhotos.length && !hasSrcVid) { toast('Напиши сценарий, прикрепи фото или видео'); return; }
+    if (!rawPrompt && !state.videoPhotos.length && !hasSrcVid) { toast('Напиши сценарий, прикрепи фото или видео'); return; }
+    const prompt = buildFinalPromptWithRecipe(rawPrompt, true);
     const btn = $('startVideoBtn');
     btn.disabled = true;
 
@@ -1795,13 +2161,14 @@
       state.lastVideoJobId = res.id;
       haptic('success'); toast(`${curEngineCfg().name}: генерация запущена`);
       await refreshAll(); startPolling();
-    } catch (err) { haptic('error'); toast(err.message, 3600); }
+    } catch (err) { haptic('error'); toast(humanizeError(err.message), 4000); }
     finally { btn.disabled = false; }
   }
 
   async function submitImage() {
-    const prompt = $('nanoPrompt').value.trim();
-    if (!prompt) { toast('Напиши промпт для Nano Banana'); return; }
+    const rawPrompt = $('nanoPrompt').value.trim();
+    if (!rawPrompt) { toast('Напиши промпт для Nano Banana'); return; }
+    const prompt = buildFinalPromptWithRecipe(rawPrompt, false);
     const btn = $('startImageBtn');
     btn.disabled = true;
     const fd = new FormData();
@@ -3400,6 +3767,36 @@
     toast('Сегмент V1 удалён');
   }
 
+  function renderMontageQuickPicks() {
+    const wrap = $('edQuickPicks');
+    if (!wrap) return;
+    const doneVids = state.tasks.filter((t) => t.status === 'done' && t.video_url).slice(0, 3);
+    if (!doneVids.length) {
+      wrap.innerHTML = '';
+      return;
+    }
+    wrap.innerHTML = doneVids.map((j) => `
+      <button type="button" class="ed-qp-card" data-edqp="${esc(j.id)}" title="Открыть в монтаже в 1 клик">
+        <div class="ed-qp-media">
+          <video src="${esc(j.video_url)}" muted playsinline preload="metadata"></video>
+          <span class="ed-qp-dur">${j.duration || 5}с · ${esc(j.resolution || '720P')}</span>
+        </div>
+        <div class="ed-qp-title">${esc((j.prompt || 'Готовое видео').slice(0, 36))}</div>
+      </button>
+    `).join('');
+    wrap.querySelectorAll('[data-edqp]').forEach((card) => {
+      const v = card.querySelector('video');
+      if (v) {
+        card.addEventListener('mouseenter', () => v.play().catch(() => {}));
+        card.addEventListener('mouseleave', () => { v.pause(); v.currentTime = 0; });
+      }
+      card.addEventListener('click', () => {
+        const job = state.tasks.find((t) => t.id === card.dataset.edqp);
+        if (job) openInEditor(job);
+      });
+    });
+  }
+
   function loadEditorVideoSource({ url, label, jobId = null, file = null }) {
     stopEditorPlayback();
     if (state.edVideoFile && state.edVideoUrl) URL.revokeObjectURL(state.edVideoUrl);
@@ -3409,6 +3806,7 @@
     state.edHistory = []; state.edHistoryIdx = -1;
     $('edSourceTag').textContent = state.edSourceLabel.slice(0, 28);
     $('edEmptyOverlay').classList.add('hidden');
+    if ($('editorMonitor')) $('editorMonitor').classList.add('has-video');
     const vid = $('edPreviewVideo');
     vid.src = url; vid.load();
     applyEditorColorFilter();
@@ -3810,16 +4208,15 @@
       const engName = ENGINE_LABELS[activeV.engine] || 'HappyWan';
       if (activeV.status === 'done') {
         vBox.className = 'inline-gen show done';
-        vBox.innerHTML = `<div class="inline-gen-head">${ICO.check}<span>${esc(engName)} — видео готово</span></div><div class="inline-gen-sub"><span>${esc((activeV.prompt || '').slice(0, 60))}</span><div style="display:flex;gap:5px"><button type="button" class="btn-xs accent" id="inlOpenVid">Смотреть</button><button type="button" class="btn-xs" id="inlEditVid">Монтаж</button></div></div>`;
+        vBox.innerHTML = `<div class="inline-gen-head">${ICO.check}<span>${esc(engName)} — видео готово</span></div><div class="inline-gen-sub"><span>${esc((activeV.prompt || '').slice(0, 56))}</span><div style="display:flex;gap:5px"><button type="button" class="btn-xs accent" id="inlOpenVid">Смотреть</button><button type="button" class="btn-xs" id="inlEditVid">Монтаж</button></div></div>`;
         $('inlOpenVid').addEventListener('click', () => { state.stageKey = `video:${activeV.id}`; state.stageVersion = 'orig'; renderCinemaStage(); if (window.innerWidth <= 960) openLightbox(`video:${activeV.id}`); });
         $('inlEditVid').addEventListener('click', () => openInEditor(activeV));
       } else if (activeV.status === 'failed') {
         vBox.className = 'inline-gen show failed';
-        vBox.innerHTML = `<div class="inline-gen-head">${ICO.alert}<span>Ошибка (${esc(engName)})</span></div><div class="inline-gen-sub"><span>${esc((activeV.error || 'Сбой').slice(0, 140))}</span></div>`;
+        vBox.innerHTML = `<div class="inline-gen-head">${ICO.alert}<span>Ошибка (${esc(engName)})</span></div><div class="inline-gen-sub"><span>${esc(humanizeError(activeV.error))}</span></div>`;
       } else {
-        const pct = Math.min(94, 12 + Math.round((elapsed / Math.max(45, activeV.duration * 14)) * 80));
         vBox.className = 'inline-gen show';
-        vBox.innerHTML = `<div class="inline-gen-head"><span class="spinner"></span><span>${esc(engName)} · ${activeV.status === 'queued' ? 'в очереди' : 'рендерится'}</span><span class="inline-gen-clock">${fmtClock(elapsed)}</span></div><div class="live-bar"><div style="width:${pct}%"></div></div>`;
+        vBox.innerHTML = `<div class="inline-gen-head"><span class="spinner"></span><span>${esc(engName)} · ${activeV.status === 'queued' ? 'в очереди' : 'идёт рендер'} (статус в галерее)</span><span class="inline-gen-clock">${fmtClock(elapsed)}</span></div>`;
       }
     } else { vBox.className = 'inline-gen'; vBox.innerHTML = ''; }
 
@@ -3834,25 +4231,31 @@
         $('inlImgOpen').addEventListener('click', () => openLightbox(`image:${activeI.id}`));
       } else if (activeI.status === 'failed') {
         nBox.className = 'inline-gen show failed';
-        nBox.innerHTML = `<div class="inline-gen-head">${ICO.alert}<span>${esc((activeI.error || 'Ошибка').slice(0, 140))}</span></div>`;
+        nBox.innerHTML = `<div class="inline-gen-head">${ICO.alert}<span>${esc(humanizeError(activeI.error))}</span></div>`;
       } else {
-        const pct = Math.min(92, 16 + Math.round((elapsed / 25) * 76));
         nBox.className = 'inline-gen show';
-        nBox.innerHTML = `<div class="inline-gen-head"><span class="spinner"></span><span>Nano Banana · ${activeI.status === 'queued' ? 'в очереди' : 'рисует'}</span><span class="inline-gen-clock">${fmtClock(elapsed)}</span></div><div class="live-bar"><div style="width:${pct}%"></div></div>`;
+        nBox.innerHTML = `<div class="inline-gen-head"><span class="spinner"></span><span>Nano Banana · ${activeI.status === 'queued' ? 'в очереди' : 'рисует'}</span><span class="inline-gen-clock">${fmtClock(elapsed)}</span></div>`;
       }
     } else { nBox.className = 'inline-gen'; nBox.innerHTML = ''; }
   }
 
   function renderActiveQueue() {
     const now = Math.floor(Date.now() / 1000);
-    const active = [];
+    let totalActiveCount = 0;
+    const upsOnly = [];
     state.tasks.forEach((t) => {
-      if (t.status === 'queued' || t.status === 'running') active.push({ label: `${ENGINE_LABELS[t.engine] || 'Видео'} · ${t.duration}с ${t.resolution}`, prompt: t.prompt, created: t.created_at, est: Math.max(45, t.duration * 14) });
-      (t.upscales || []).forEach((u) => { if (u.status === 'queued' || u.status === 'running') active.push({ label: `SeedVR2 Апскейл ${u.target.toUpperCase()}`, prompt: t.prompt, created: u.created_at, est: 90 }); });
+      if (t.status === 'queued' || t.status === 'running') totalActiveCount += 1;
+      (t.upscales || []).forEach((u) => {
+        if (u.status === 'queued' || u.status === 'running') {
+          totalActiveCount += 1;
+          upsOnly.push({ label: `SeedVR2 Апскейл ${u.target.toUpperCase()}`, prompt: t.prompt, created: u.created_at, est: 90 });
+        }
+      });
     });
-    state.images.forEach((im) => { if (im.status === 'queued' || im.status === 'running') active.push({ label: `Nano Banana ${im.tier === 'pro' ? 'Pro' : 'Flash'}`, prompt: im.prompt, created: im.created_at, est: 24 }); });
-    $('dockBadge').textContent = active.length ? String(active.length) : '';
-    $('activeQueue').innerHTML = active.map((a) => {
+    state.images.forEach((im) => { if (im.status === 'queued' || im.status === 'running') totalActiveCount += 1; });
+    $('dockBadge').textContent = totalActiveCount ? String(totalActiveCount) : '';
+    // Only render upscales in top queue bar — regular jobs display live progress cleanly in their gallery card (zero triple duplication!)
+    $('activeQueue').innerHTML = upsOnly.map((a) => {
       const el = Math.max(0, now - (a.created || now));
       return `<div class="job-live-card"><div class="job-live-top"><span class="spinner"></span><span>${esc(a.label)}</span><span class="job-live-clock">${fmtClock(el)}</span></div><div class="job-live-prompt">${esc(a.prompt || 'Без описания')}</div><div class="live-bar"><div style="width:${Math.min(95, 12 + Math.round((el / a.est) * 82))}%"></div></div></div>`;
     }).join('');
@@ -3875,9 +4278,19 @@
 
   function renderCinemaStage() {
     const stage = $('cinemaStage');
-    if (state.mode === 'montage' && state.edTab !== 'stitch') { stage.classList.remove('show'); return; }
+    const hero = $('studioWelcomeHero');
+    if (state.mode === 'montage' && state.edTab !== 'stitch') {
+      stage.classList.remove('show');
+      if (hero) hero.classList.remove('show');
+      return;
+    }
     const doneItems = allItems().filter((x) => x.status === 'done');
-    if (!doneItems.length) { stage.classList.remove('show'); return; }
+    if (!doneItems.length) {
+      stage.classList.remove('show');
+      if (hero) hero.classList.add('show');
+      return;
+    }
+    if (hero) hero.classList.remove('show');
     let item = findItem(state.stageKey);
     if (!item || item.status !== 'done') { item = doneItems[0]; state.stageKey = item._key; state.stageVersion = 'orig'; }
 
@@ -3937,6 +4350,7 @@
     renderCounts();
     renderOverlayGalleryStrip();
     renderAutoGalleryStrip();
+    renderMontageQuickPicks();
     const grid = $('galleryGrid');
     const q = state.search.trim().toLowerCase();
     const stitchMode = false;
@@ -3964,8 +4378,13 @@
 
       let stageHTML = '';
       if (item.status === 'done') stageHTML = isVid ? `<video src="${esc(item.video_url)}" muted playsinline preload="metadata"></video>` : `<img src="${esc(item.image_url)}" loading="lazy" alt="">`;
-      else if (item.status === 'failed') stageHTML = `<div class="stage-placeholder error">${ICO.alert}<strong style="font-size:12px">Ошибка генерации</strong><span style="font-size:11px;opacity:0.88">${esc((item.error || 'Сбой').slice(0, 110))}</span></div>`;
-      else stageHTML = `<div class="stage-placeholder"><span class="spinner" style="width:20px;height:20px"></span><strong style="font-size:12px">${item.status === 'queued' ? 'В очереди' : 'Рендерится…'}</strong></div>`;
+      else if (item.status === 'failed') stageHTML = `<div class="stage-placeholder error">${ICO.alert}<strong style="font-size:12px">Ошибка генерации</strong><span style="font-size:11px;opacity:0.9;line-height:1.4">${esc(humanizeError(item.error))}</span></div>`;
+      else {
+        const elSec = Math.max(0, Math.floor(Date.now() / 1000) - (item.created_at || Math.floor(Date.now() / 1000)));
+        const est = isVid ? Math.max(45, (item.duration || 5) * 14) : 25;
+        const pct = Math.min(95, 12 + Math.round((elSec / est) * 82));
+        stageHTML = `<div class="stage-placeholder"><span class="spinner" style="width:20px;height:20px"></span><strong style="font-size:12px">${item.status === 'queued' ? 'В очереди' : 'Рендерится…'} · <span data-live-clock="${item.created_at || ''}">${fmtClock(elSec)}</span></strong><div class="live-bar" style="width:72%;margin-top:4px"><div style="width:${pct}%"></div></div></div>`;
+      }
 
       const modeTag = isVid && item.gen_mode && MODE_LABELS[item.gen_mode] ? `<span class="mbadge">${esc(MODE_LABELS[item.gen_mode])}</span>` : '';
       const metaParts = [fmtDate(item.created_at)];
@@ -4032,7 +4451,11 @@
 
   function sendImageToVideo(img) {
     if (!img || !img.image_url) return;
-    if (!state.videoPhotos.some((p) => p.id === img.id)) state.videoPhotos.push({ id: img.id, url: img.image_url, name: (img.prompt || 'Кадр').slice(0, 24) });
+    if (!state.videoPhotos.some((p) => p.id === img.id)) {
+      const defaultRole = PHOTO_ROLES[Math.min(state.videoPhotos.length, PHOTO_ROLES.length - 1)].id;
+      state.videoPhotos.push({ id: img.id, url: img.image_url, name: (img.prompt || 'Кадр').slice(0, 24), role: defaultRole });
+      extractColorDna(img.image_url, `@Image${state.videoPhotos.length}`);
+    }
     if (state.genMode === 't2v' || state.genMode === 'extend') state.genMode = (curEngineCfg().modes || []).some((m) => m.id === 'i2v') ? 'i2v' : 'r2v';
     setMode('video', true); renderGenModes(); applyGenModeUI(); renderVideoThumbs();
     toast('Кадр добавлен в видеостудию');
@@ -4186,7 +4609,16 @@
   function startPolling() {
     clearInterval(state.pollTimer); clearInterval(state.clockTimer);
     state.pollTimer = setInterval(async () => { if (!state.authed || !hasPendingWork()) { clearInterval(state.pollTimer); state.pollTimer = null; return; } await refreshAll(); }, 5500);
-    state.clockTimer = setInterval(() => { if (!hasPendingWork()) { clearInterval(state.clockTimer); state.clockTimer = null; return; } renderInlineStatus(); renderActiveQueue(); }, 1000);
+    state.clockTimer = setInterval(() => {
+      if (!hasPendingWork()) { clearInterval(state.clockTimer); state.clockTimer = null; return; }
+      renderInlineStatus();
+      renderActiveQueue();
+      const nowS = Math.floor(Date.now() / 1000);
+      qsa('[data-live-clock]').forEach((el) => {
+        const cr = parseInt(el.dataset.liveClock, 10);
+        if (cr) el.textContent = fmtClock(Math.max(0, nowS - cr));
+      });
+    }, 1000);
   }
 
   async function refreshAll() {
@@ -4276,14 +4708,22 @@
       }
     });
 
-    // ShotDeck Visual Lookbook Events (Video + Nano Banana Photo!)
+    // ShotDeck Cinema Lookbook Events (Video + Nano Banana Photo + Live Search!)
     qsa('#lookbookCatTabs .lb-cat-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
         state.lookbookCat = tab.dataset.lbcat;
+        state.lookbookQuery = '';
+        if ($('lookbookSearch')) $('lookbookSearch').value = '';
         qsa('#lookbookCatTabs .lb-cat-tab').forEach((x) => x.classList.toggle('active', x === tab));
         renderLookbookGrid();
       });
     });
+    if ($('lookbookSearch')) {
+      $('lookbookSearch').addEventListener('input', (e) => {
+        state.lookbookQuery = e.target.value || '';
+        renderLookbookGrid();
+      });
+    }
     qsa('#shotdeckPresets [data-film-preset]').forEach((btn) => {
       btn.addEventListener('click', () => applyFilmLookPreset(btn.dataset.filmPreset));
     });
@@ -4296,20 +4736,60 @@
     }
     $('insertSceneLookBtn').addEventListener('click', () => {
       const sl = state.sceneLook;
-      const prompts = ['shot', 'light', 'atmo', 'film'].map((c) => findLookItem(c, sl[c])).filter(Boolean).map((x) => x.prompt);
-      if (!prompts.length) { toast('Сначала выбери хотя бы 1 референс'); return; }
+      const prompts = ['comp', 'lens', 'light', 'stock'].map((c) => findLookItem(c, sl[c])).filter(Boolean).map((x) => x.prompt);
+      if (!prompts.length) { toast('Сначала выбери хотя бы 1 карточку Lookbook'); return; }
       const targetTa = (state.lookbookTarget === 'image' || state.mode === 'image') ? $('nanoPrompt') : $('videoPrompt');
       insertTokenAtPromptCursor(targetTa, prompts.join(', ') + '.');
       closeSheet('sceneSheet');
       haptic('success');
-      toast('Кино-референсы добавлены в промпт');
+      toast('Теги Lookbook вставлены в сценарий');
     });
     $('clearSceneLookBtn').addEventListener('click', () => {
-      state.sceneLook = { light: null, atmo: null, shot: null, film: null };
+      state.sceneLook = { light: null, lens: null, stock: null, comp: null };
       qsa('#shotdeckPresets [data-film-preset]').forEach((b) => b.classList.remove('active'));
       renderLookbookGrid();
       updateSceneLookUI();
     });
+
+    // Wide Script Editor Modal («Развернуть» on Prompt)
+    const openExpandPrompt = () => {
+      const modal = $('promptExpandModal');
+      const expTa = $('expandPromptTextarea');
+      const srcTa = $('videoPrompt');
+      if (!modal || !expTa || !srcTa) return;
+      expTa.value = srcTa.value;
+      if ($('expandPromptCount')) $('expandPromptCount').textContent = `${expTa.value.length} / 20000`;
+      if ($('expandPromptTags')) {
+        $('expandPromptTags').innerHTML = state.videoPhotos.map((p, idx) => `<button type="button" class="asset-tag-pill" data-exptag="@Image${idx + 1}"><img src="${esc(p.url)}" alt=""><span>@Image${idx + 1} · ${esc(getPhotoRoleObj(p.role).label)}</span></button>`).join('');
+        $('expandPromptTags').querySelectorAll('[data-exptag]').forEach((b) => b.addEventListener('click', () => {
+          insertTokenAtPromptCursor(expTa, b.dataset.exptag);
+          srcTa.value = expTa.value;
+          $('videoPromptCount').textContent = srcTa.value.length;
+          if ($('expandPromptCount')) $('expandPromptCount').textContent = `${expTa.value.length} / 20000`;
+        }));
+      }
+      modal.classList.add('open');
+      expTa.focus();
+    };
+    const closeExpandPrompt = () => {
+      if ($('promptExpandModal')) $('promptExpandModal').classList.remove('open');
+    };
+    if ($('expandPromptBtn')) $('expandPromptBtn').addEventListener('click', openExpandPrompt);
+    if ($('expandPromptCloseBtn')) $('expandPromptCloseBtn').addEventListener('click', closeExpandPrompt);
+    if ($('expandPromptDoneBtn')) $('expandPromptDoneBtn').addEventListener('click', closeExpandPrompt);
+    if ($('promptExpandModal')) $('promptExpandModal').addEventListener('click', (e) => { if (e.target === $('promptExpandModal')) closeExpandPrompt(); });
+    if ($('expandPromptTextarea')) {
+      $('expandPromptTextarea').addEventListener('input', (e) => {
+        $('videoPrompt').value = e.target.value;
+        $('videoPromptCount').textContent = e.target.value.length;
+        if ($('expandPromptCount')) $('expandPromptCount').textContent = `${e.target.value.length} / 20000`;
+      });
+    }
+
+    // Studio Welcome Hero Quick Actions
+    if ($('swhLookbookBtn')) $('swhLookbookBtn').addEventListener('click', () => { state.lookbookTarget = 'video'; renderLookbookGrid(); openSheet('sceneSheet'); });
+    if ($('swhCameraBtn')) $('swhCameraBtn').addEventListener('click', () => openSheet('cameraSheet'));
+    if ($('swhMontageBtn')) $('swhMontageBtn').addEventListener('click', () => setMode('montage', true));
 
     // AI Auto-Montage Studio Events
     $('amFilesInput').addEventListener('change', (e) => { addAutoMontageFiles(e.target.files); e.target.value = ''; });
@@ -4601,7 +5081,25 @@
       else setEdTab('audio');
     });
 
-    qsa('#fxHitBar [data-fx]').forEach((b) => b.addEventListener('click', () => addFxClip(b.dataset.fx)));
+    qsa('#fxHitBar [data-fx]').forEach((b) => {
+      const kind = b.dataset.fx;
+      b.addEventListener('click', () => addFxClip(kind));
+      // Live CSS preview directly on Montage video on hover!
+      b.addEventListener('mouseenter', () => {
+        if (!state.edVideoUrl || state.edPlaying) return;
+        const box = $('edCanvasBox');
+        const flash = $('edFxFlash');
+        if (!box || !flash) return;
+        box.classList.toggle('fx-shake', kind === 'shake');
+        box.classList.toggle('fx-zoom', kind === 'zoom');
+        box.classList.toggle('fx-glitch', kind === 'glitch');
+        flash.className = 'ed-fx-flash' + (kind === 'flash' ? ' flash' : (kind === 'burn' ? ' burn' : ''));
+      });
+      b.addEventListener('mouseleave', () => {
+        if (state.edPlaying) return;
+        syncFxPreview(state.edPlayheadTl, false);
+      });
+    });
     qsa('#titStylePills .chip').forEach((c) => c.addEventListener('click', () => {
       state.titStyle = c.dataset.tstyle;
       qsa('#titStylePills .chip').forEach((x) => x.classList.toggle('active', x === c));
@@ -4681,6 +5179,7 @@
       const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
       if (e.key === 'Escape') {
+        if ($('promptExpandModal') && $('promptExpandModal').classList.contains('open')) { $('promptExpandModal').classList.remove('open'); return; }
         if (qsa('.sheet-backdrop.open').length) { closeAllSheets(); return; }
         if ($('settingsModal').classList.contains('open')) { closeSettingsModal(); return; }
         if ($('lightbox').classList.contains('open')) { closeLightbox(); return; }
@@ -4714,10 +5213,12 @@
 
   async function bootstrap() {
     selectEngine('happywan');
+    initCameraVideoObserver();
     renderCameraCues();
     renderAutoQueue();
     renderLookbookGrid();
     updateSceneLookUI();
+    renderShotRecipeBar();
     updateNanoPrice();
     updateLutThumbnails();
     setEdTab('cut');

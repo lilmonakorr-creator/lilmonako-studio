@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="https://telegram.org/js/telegram-web-app.js?65"></script>
-  <link rel="stylesheet" href="/static/app.css?v=15">
+  <link rel="stylesheet" href="/static/app.css?v=13">
 </head>
 <body data-mode="video" data-engine="happywan" data-mobile-view="create" data-ed-tab="cut">
   <div class="ambient" aria-hidden="true">
@@ -20,8 +20,8 @@
     <!-- Apple Pro Translucent Topbar (ZERO emojis) -->
     <header class="topbar">
       <div class="brand">
-        <div class="logo-mark">
-          <svg viewBox="0 0 24 24"><polygon points="12 3 14.8 9.2 21 12 14.8 14.8 12 21 9.2 14.8 3 12 9.2 9.2 12 3"/></svg>
+        <div class="logo-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M8.5 5.5v13M15.5 5.5v13M3.5 9.5h5M15.5 9.5h5M3.5 14.5h5M15.5 14.5h5"/></svg>
         </div>
         <div class="brand-title">
           <h1>Lilmonako Studio</h1>
@@ -150,6 +150,8 @@
             </div>
             <input id="videoPhotos" type="file" accept="image/*" multiple>
             <div class="thumbs" id="videoThumbs"></div>
+            <!-- ShotDeck Color DNA 5-Swatch Dominant Palette -->
+            <div class="color-dna-bar" id="colorDnaBar" aria-label="Color DNA палитра"></div>
 
             <div id="audioRefWrap" style="margin-top:9px">
               <label class="drop" id="videoAudioDrop" for="videoAudios">
@@ -172,11 +174,15 @@
                 <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h12M4 18h9"/></svg>
                 Сценарий
               </label>
-              <div style="display:flex;align-items:center;gap:6px">
+              <div style="display:flex;align-items:center;gap:5px">
+                <button type="button" class="btn-xs" id="expandPromptBtn" title="Открыть широкий редактор сценария">Развернуть</button>
                 <button type="button" class="btn-xs" id="togglePromptVaultBtn">Шаблоны</button>
                 <span class="hint-pill" id="videoPromptCount">0</span>
               </div>
             </div>
+
+            <!-- Shot Recipe Bar (4 live slots right above prompt: Свет / Оптика / Плёнка / Камера) -->
+            <div class="shot-recipe-bar" id="shotRecipeBar" aria-label="Рецепт кадра"></div>
 
             <!-- Clickable @Image1 / @Audio1 / @Video1 Quick-Tag Strip -->
             <div class="asset-tag-bar" id="promptAssetTags"></div>
@@ -190,7 +196,7 @@
             <!-- Clean 3-Trigger Floating Drawer Bar with Live Visual Thumbnails -->
             <div class="studio-sheet-bar">
               <button type="button" class="sheet-trigger" id="openCameraSheetBtn">
-                <img class="st-thumb" id="camTriggerThumb" alt="">
+                <video class="st-thumb" id="camTriggerThumb" muted loop playsinline autoplay></video>
                 <svg class="st-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M3 7V5a2 2 0 012-2h2M17 3h2a2 2 0 012 2v2M21 17v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2"/></svg>
                 <div class="st-txt">
                   <strong>Камера 3D</strong>
@@ -201,8 +207,8 @@
                 <img class="st-thumb" id="sceneTriggerThumb" alt="">
                 <svg class="st-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
                 <div class="st-txt">
-                  <strong>Свет и кадр</strong>
-                  <span id="sceneLookSummary">24 рефа</span>
+                  <strong>Lookbook</strong>
+                  <span id="sceneLookSummary">26 рефов</span>
                 </div>
               </button>
               <button type="button" class="sheet-trigger" id="openDirectorSheetBtn">
@@ -313,8 +319,8 @@
             <button type="button" class="sheet-trigger" id="openNanoSceneSheetBtn" style="width:100%;margin-top:8px">
               <svg class="st-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
               <div class="st-txt">
-                <strong>Кино-референсы ShotDeck (Свет, лучи, туман, крупность)</strong>
-                <span id="nanoLookSummary">24 визуальных референса · 1 клик в промпт</span>
+                <strong>Cinema Lookbook (Свет, оптика, плёнка, композиция)</strong>
+                <span id="nanoLookSummary">26 референсов ShotDeck · 1 клик в промпт</span>
               </div>
             </button>
 
@@ -440,11 +446,11 @@
                   <span class="hint-pill">1 клик</span>
                 </div>
                 <div class="fx-hit-bar" id="fxHitBar">
-                  <button type="button" class="chip" data-fx="shake">Impact Shake</button>
-                  <button type="button" class="chip" data-fx="flash">White Flash</button>
-                  <button type="button" class="chip" data-fx="glitch">RGB Glitch</button>
-                  <button type="button" class="chip" data-fx="zoom">Zoom Punch</button>
-                  <button type="button" class="chip" data-fx="burn">Film Burn</button>
+                  <button type="button" class="fx-pill" data-fx="shake"><b>Impact Shake</b><span>Тряска удара</span></button>
+                  <button type="button" class="fx-pill" data-fx="flash"><b>White Flash</b><span>Белая вспышка</span></button>
+                  <button type="button" class="fx-pill" data-fx="glitch"><b>RGB Glitch</b><span>Сдвиг каналов</span></button>
+                  <button type="button" class="fx-pill" data-fx="zoom"><b>Zoom Punch</b><span>Удар-зум</span></button>
+                  <button type="button" class="fx-pill" data-fx="burn"><b>Film Burn</b><span>Засвет плёнки</span></button>
                 </div>
               </div>
 
@@ -740,7 +746,7 @@
           <section class="card" id="edExportCard" style="padding:12px 14px">
             <button class="btn-primary tinted" id="edExportBtn" style="margin-top:0">
               <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16"/></svg>
-              Сохранить монтаж в MP4 (бесплатно)
+              Сохранить монтаж в MP4
             </button>
             <div class="inline-gen" id="edExportStatus"></div>
           </section>
@@ -874,7 +880,7 @@
 
             <button type="button" class="btn-primary tinted" id="startAutoMontageBtn" style="margin-top:12px">
               <svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-              Собрать Автомонтаж (бесплатно)
+              Собрать Автомонтаж
             </button>
             <div class="inline-gen" id="amStatus"></div>
           </section>
@@ -903,7 +909,9 @@
               <div class="ed-empty-overlay" id="edEmptyOverlay">
                 <svg viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="2.5"/><path d="M16 10l6-3v10l-6-3z"/></svg>
                 <strong>Монтажный стол Pro</strong>
-                <span>Нажми «Монтаж» на любом видео в галерее или загрузи MP4 / MOV</span>
+                <span>Выбери видео из галереи ниже или загрузи свой&nbsp;MP4&nbsp;/&nbsp;MOV</span>
+                <label class="btn-xs accent ed-empty-upload" for="edVideoInput" style="cursor:pointer;margin-top:4px;padding:7px 14px">+ Загрузить MP4&nbsp;/&nbsp;MOV</label>
+                <div class="ed-quick-picks" id="edQuickPicks"></div>
               </div>
             </div>
 
@@ -991,6 +999,18 @@
           </div>
         </section>
 
+        <!-- Clean Studio Hero / Quick Actions (shown on desktop when 0 completed items yet) -->
+        <section class="studio-welcome-hero" id="studioWelcomeHero">
+          <div class="swh-badge">LILMONAKO STUDIO PRO 11.0</div>
+          <h2>Активный монитор готов к съёмке</h2>
+          <p>Собери «Рецепт кадра» в Cinema Lookbook, выбери 3D-движение камеры или загрузи референсы с ролями — готовый кадр сразу откроется здесь крупным планом.</p>
+          <div class="swh-actions">
+            <button type="button" class="btn-xs accent" id="swhLookbookBtn">Открыть Cinema Lookbook</button>
+            <button type="button" class="btn-xs" id="swhCameraBtn">Выбрать 3D-камеру</button>
+            <button type="button" class="btn-xs" id="swhMontageBtn">Перейти в Монтаж</button>
+          </div>
+        </section>
+
         <div class="active-queue" id="activeQueue"></div>
 
         <div class="vault-bar">
@@ -1067,19 +1087,19 @@
         <div class="grid-2 cam-opt-grid" style="margin-top:9px;margin-bottom:9px">
           <div class="field">
             <label>Оптика (Lens)</label>
-            <div class="seg-pills" id="camLensPills">
+            <div class="seg-pills cam-pills-wrap" id="camLensPills">
               <button type="button" class="seg-pill active" data-lens="">Авто</button>
-              <button type="button" class="seg-pill" data-lens="24mm">24</button>
-              <button type="button" class="seg-pill" data-lens="35mm">35</button>
-              <button type="button" class="seg-pill" data-lens="50mm">50</button>
-              <button type="button" class="seg-pill" data-lens="85mm">85</button>
-              <button type="button" class="seg-pill" data-lens="macro">Mac</button>
+              <button type="button" class="seg-pill" data-lens="24mm">24mm</button>
+              <button type="button" class="seg-pill" data-lens="35mm">35mm</button>
+              <button type="button" class="seg-pill" data-lens="50mm">50mm</button>
+              <button type="button" class="seg-pill" data-lens="85mm">85mm</button>
+              <button type="button" class="seg-pill" data-lens="macro">Макро</button>
             </div>
           </div>
           <div class="field">
             <label>Темп камеры</label>
-            <div class="seg-pills" id="camPacePills">
-              <button type="button" class="seg-pill" data-pace="slow">Медл</button>
+            <div class="seg-pills cam-pills-wrap" id="camPacePills">
+              <button type="button" class="seg-pill" data-pace="slow">Медленно</button>
               <button type="button" class="seg-pill active" data-pace="cinematic">Кино</button>
               <button type="button" class="seg-pill" data-pace="dynamic">Драйв</button>
             </div>
@@ -1094,11 +1114,11 @@
           <button type="button" class="chip" data-recipe="crane_reveal">Кран Финал</button>
         </div>
 
-        <!-- 9 Real Blender 5.3 Ray-Traced 3D Animated Camera Motion Loops -->
+        <!-- 9 Real Blender 5.3 3D Animated H.264 MP4 Camera Motion Loops (IntersectionObserver auto-pause) -->
         <div class="camera-grid" id="cameraGrid">
           <div class="cam-card" role="button" tabindex="0" data-cam="dolly_in">
             <div class="cam-vf cam-vf-3d">
-              <img src="/static/refs/cam/dolly_in.webp" alt="Dolly In 3D" loading="lazy">
+              <video src="/static/media/cam/dolly_in.mp4" muted loop playsinline preload="metadata" autoplay></video>
               <div class="vf-hud"><span>DOLLY IN</span><span>35MM</span></div>
             </div>
             <div class="cam-meta">
@@ -1109,7 +1129,7 @@
 
           <div class="cam-card" role="button" tabindex="0" data-cam="dolly_out">
             <div class="cam-vf cam-vf-3d">
-              <img src="/static/refs/cam/dolly_out.webp" alt="Dolly Out 3D" loading="lazy">
+              <video src="/static/media/cam/dolly_out.mp4" muted loop playsinline preload="metadata" autoplay></video>
               <div class="vf-hud"><span>PULL BACK</span><span>35MM</span></div>
             </div>
             <div class="cam-meta">
@@ -1120,7 +1140,7 @@
 
           <div class="cam-card" role="button" tabindex="0" data-cam="orbit_360">
             <div class="cam-vf cam-vf-3d">
-              <img src="/static/refs/cam/orbit_360.webp" alt="Orbit 360 3D" loading="lazy">
+              <video src="/static/media/cam/orbit_360.mp4" muted loop playsinline preload="metadata" autoplay></video>
               <div class="vf-hud"><span>360° ORBIT</span><span>35MM</span></div>
             </div>
             <div class="cam-meta">
@@ -1131,7 +1151,7 @@
 
           <div class="cam-card" role="button" tabindex="0" data-cam="fpv_drone">
             <div class="cam-vf cam-vf-3d">
-              <img src="/static/refs/cam/fpv_drone.webp" alt="FPV Drone 3D" loading="lazy">
+              <video src="/static/media/cam/fpv_drone.mp4" muted loop playsinline preload="metadata" autoplay></video>
               <div class="vf-hud"><span>FPV DIVE</span><span>24MM</span></div>
             </div>
             <div class="cam-meta">
@@ -1142,7 +1162,7 @@
 
           <div class="cam-card" role="button" tabindex="0" data-cam="crash_zoom">
             <div class="cam-vf cam-vf-3d">
-              <img src="/static/refs/cam/crash_zoom.webp" alt="Crash Zoom 3D" loading="lazy">
+              <video src="/static/media/cam/crash_zoom.mp4" muted loop playsinline preload="metadata" autoplay></video>
               <div class="vf-hud"><span>CRASH ZOOM</span><span>20→116MM</span></div>
             </div>
             <div class="cam-meta">
@@ -1153,7 +1173,7 @@
 
           <div class="cam-card" role="button" tabindex="0" data-cam="crane_up">
             <div class="cam-vf cam-vf-3d">
-              <img src="/static/refs/cam/crane_up.webp" alt="Crane Up 3D" loading="lazy">
+              <video src="/static/media/cam/crane_up.mp4" muted loop playsinline preload="metadata" autoplay></video>
               <div class="vf-hud"><span>JIB CRANE</span><span>28MM</span></div>
             </div>
             <div class="cam-meta">
@@ -1164,7 +1184,7 @@
 
           <div class="cam-card" role="button" tabindex="0" data-cam="handheld">
             <div class="cam-vf cam-vf-3d">
-              <img src="/static/refs/cam/handheld.webp" alt="Handheld 3D" loading="lazy">
+              <video src="/static/media/cam/handheld.mp4" muted loop playsinline preload="metadata" autoplay></video>
               <div class="vf-hud"><span>HANDHELD</span><span>50MM</span></div>
             </div>
             <div class="cam-meta">
@@ -1175,7 +1195,7 @@
 
           <div class="cam-card" role="button" tabindex="0" data-cam="bullet_time">
             <div class="cam-vf cam-vf-3d">
-              <img src="/static/refs/cam/bullet_time.webp" alt="Bullet Time 3D" loading="lazy">
+              <video src="/static/media/cam/bullet_time.mp4" muted loop playsinline preload="metadata" autoplay></video>
               <div class="vf-hud"><span>BULLET ARC</span><span>32MM</span></div>
             </div>
             <div class="cam-meta">
@@ -1186,7 +1206,7 @@
 
           <div class="cam-card" role="button" tabindex="0" data-cam="tracking_side">
             <div class="cam-vf cam-vf-3d">
-              <img src="/static/refs/cam/tracking_side.webp" alt="Side Track 3D" loading="lazy">
+              <video src="/static/media/cam/tracking_side.mp4" muted loop playsinline preload="metadata" autoplay></video>
               <div class="vf-hud"><span>SIDE RAIL</span><span>40MM</span></div>
             </div>
             <div class="cam-meta">
@@ -1215,33 +1235,40 @@
     </div>
   </div>
 
-  <!-- Floating Sheet 2: ShotDeck Visual Cinema Lookbook (24 Real 35mm Reference Frames!) -->
-  <div class="sheet-backdrop" id="sceneSheet" role="dialog" aria-modal="true" aria-label="ShotDeck Референсы света и кадра">
+  <!-- Floating Sheet 2: ShotDeck Cinema Lookbook (26 Real 35mm Reference Frames!) -->
+  <div class="sheet-backdrop" id="sceneSheet" role="dialog" aria-modal="true" aria-label="Cinema Lookbook — референсы света, оптики, плёнки и композиции">
     <div class="sheet-panel wide">
       <div class="sheet-grab"></div>
       <div class="sheet-head">
         <div>
-          <h3>Кино-референсы ShotDeck</h3>
-          <span class="sheet-sub">Свет, трассировка лучей, туманы, крупность и 35mm оптика</span>
+          <h3>Cinema Lookbook · ShotDeck</h3>
+          <span class="sheet-sub">26 эталонных 35mm кадров · наведи на карточку, чтобы увидеть теги промпта</span>
         </div>
-        <button type="button" class="btn-xs" data-close-sheet="sceneSheet">Закрыть</button>
+        <button type="button" class="btn-xs" data-close-sheet="sceneSheet">Готово</button>
       </div>
       <div class="sheet-body" id="sceneBuilderFold">
-        <!-- 1-Click Curated Cinema Film Presets -->
+        <!-- Live Search + 1-Click Curated Cinema Film Presets -->
+        <div class="lb-search-row">
+          <div class="search-wrap" style="flex:1">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <input type="search" id="lookbookSearch" placeholder="Поиск по свету, оптике, плёнке (например: неон, 85mm, Kodak, макро)…">
+          </div>
+        </div>
+
         <div class="lb-presets-strip" id="shotdeckPresets">
           <button type="button" class="chip" data-film-preset="br2049">Blade Runner 2049</button>
           <button type="button" class="chip" data-film-preset="batman">The Batman Noir</button>
-          <button type="button" class="chip" data-film-preset="dune">Dune Desert</button>
-          <button type="button" class="chip" data-film-preset="euphoria">Euphoria Prism</button>
-          <button type="button" class="chip" data-film-preset="drive">Drive Midnight</button>
+          <button type="button" class="chip" data-film-preset="dune">Dune Golden</button>
+          <button type="button" class="chip" data-film-preset="euphoria">Neon Night</button>
+          <button type="button" class="chip" data-film-preset="fincher">Fincher Overcast</button>
         </div>
 
-        <!-- 4 Visual Lookbook Categories -->
+        <!-- 4 ShotDeck Lookbook Categories (8 + 7 + 6 + 5 = 26 cards) -->
         <div class="lb-cat-tabs" id="lookbookCatTabs">
-          <button type="button" class="lb-cat-tab active" data-lbcat="light">Свет и лучи <b>8</b></button>
-          <button type="button" class="lb-cat-tab" data-lbcat="atmo">Туман и среда <b>6</b></button>
-          <button type="button" class="lb-cat-tab" data-lbcat="shot">Крупность <b>6</b></button>
-          <button type="button" class="lb-cat-tab" data-lbcat="film">Плёнка <b>4</b></button>
+          <button type="button" class="lb-cat-tab active" data-lbcat="light">Свет <b>8</b></button>
+          <button type="button" class="lb-cat-tab" data-lbcat="lens">Оптика <b>7</b></button>
+          <button type="button" class="lb-cat-tab" data-lbcat="stock">Плёнка <b>6</b></button>
+          <button type="button" class="lb-cat-tab" data-lbcat="comp">Композиция <b>5</b></button>
         </div>
 
         <!-- Visual 16:9 Photorealistic Cinema Reference Cards Grid -->
@@ -1251,12 +1278,35 @@
       <!-- Sticky Selected Look Composer Footer -->
       <div class="sheet-footer" id="lookbookFooter">
         <div class="lb-selected-pills" id="lbSelectedPills">
-          <span style="font-size:11px;color:var(--text-3)">Выбирай любые референсы из 4 разделов — соберётся точный кино-промпт</span>
+          <span style="font-size:11px;color:var(--text-3)">Выбранные карточки сразу попадают в «Рецепт кадра» и вшиваются в генерацию</span>
         </div>
         <div style="display:flex;gap:8px;width:100%">
-          <button type="button" class="btn-primary tinted" id="insertSceneLookBtn" style="margin-top:0;flex:1">+ Вставить в промпт</button>
-          <button type="button" class="btn-xs" id="clearSceneLookBtn" style="padding:0 14px">Сброс</button>
+          <button type="button" class="btn-primary" id="insertSceneLookBtn" style="margin-top:0;flex:1">+ Вставить теги в текст</button>
+          <button type="button" class="btn-xs" data-close-sheet="sceneSheet" style="padding:0 14px">Применить в Рецепт</button>
+          <button type="button" class="btn-xs" id="clearSceneLookBtn" style="padding:0 12px">Сброс</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Wide Script / Prompt Editor Modal (for long 5000–20000 char scripts) -->
+  <div class="modal-backdrop" id="promptExpandModal" role="dialog" aria-modal="true" aria-label="Расширенный редактор сценария">
+    <div class="modal-card wide-script">
+      <div class="sec-head" style="margin-bottom:10px">
+        <span class="label" style="font-size:14px">
+          <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h12M4 18h9"/></svg>
+          Сценарий · Расширенный редактор
+        </span>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span class="hint-pill" id="expandPromptCount">0 / 20000</span>
+          <button type="button" class="icon-btn" id="expandPromptCloseBtn" title="Закрыть"><svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+        </div>
+      </div>
+      <div class="asset-tag-bar" id="expandPromptTags" style="margin-bottom:8px"></div>
+      <textarea id="expandPromptTextarea" maxlength="20000" placeholder="Полный сценарий с актами, диалогами, таймингами и ремарками камеры…"></textarea>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px">
+        <span style="font-size:11.5px;color:var(--text-3)">Изменения автоматически синхронизируются с основным полем сценария</span>
+        <button type="button" class="btn-primary" id="expandPromptDoneBtn" style="width:auto;margin-top:0;padding:10px 22px">Готово</button>
       </div>
     </div>
   </div>
@@ -1364,8 +1414,8 @@
   <!-- Desktop Web Login Gate -->
   <div class="login-gate" id="loginGate">
     <div class="login-card">
-      <div class="logo-mark">
-        <svg viewBox="0 0 24 24"><polygon points="12 3 14.8 9.2 21 12 14.8 14.8 12 21 9.2 14.8 3 12 9.2 9.2 12 3"/></svg>
+      <div class="logo-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M8.5 5.5v13M15.5 5.5v13M3.5 9.5h5M15.5 9.5h5M3.5 14.5h5M15.5 14.5h5"/></svg>
       </div>
       <h2>Lilmonako Studio Pro</h2>
       <p>Работай на компьютере с CapCut-таймлайном, папкой звуков, цветокоррекцией и Ctrl+V.</p>
@@ -1381,6 +1431,6 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script src="/static/app.js?v=15"></script></script>
+  <script src="/static/app.js?v=13"></script>
 </body>
 </html>

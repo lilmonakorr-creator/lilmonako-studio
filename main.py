@@ -306,6 +306,37 @@ bot_username: str = ""
 video_queue: asyncio.Queue | None = None
 upscale_queue: asyncio.Queue | None = None
 image_queue: asyncio.Queue | None = None
+_ffmpeg_sem_loop: asyncio.AbstractEventLoop | None = None
+_ffmpeg_sem: asyncio.Semaphore | None = None
+
+
+def get_ffmpeg_semaphore() -> asyncio.Semaphore:
+    global _ffmpeg_sem_loop, _ffmpeg_sem
+    loop = asyncio.get_running_loop()
+    if _ffmpeg_sem is None or _ffmpeg_sem_loop is not loop:
+        _ffmpeg_sem_loop = loop
+        _ffmpeg_sem = asyncio.Semaphore(1)
+    return _ffmpeg_sem
+
+
+def humanize_api_error(raw: str | None) -> str | None:
+    if not raw:
+        return raw
+    txt = str(raw).strip()
+    lo = txt.lower()
+    if any(k in lo for k in ("facedetectionsuspect", "faceerror", "likeness of a public figure", "public figure")):
+        return "Фильтр безопасности лиц отклонил кадр или текст. Уберите упоминание реальной знаменитости или замените фото-референс."
+    if any(k in lo for k in ("429", "throttl", "too many requests", "rate limit", "rate_limit")):
+        return "Сервер модели временно перегружен (лимит запросов). Подождите 20–30 секунд и повторите."
+    if any(k in lo for k in ("arrearage", "insufficient", "balance", "quota", "exhausted", "payment required", "402")):
+        return "Недостаточно средств или квоты на балансе API-провайдера. Проверьте биллинг аккаунта."
+    if any(k in lo for k in ("datainspectionfailed", "content_policy", "safety", "inappropriate", "prohibited", "nsfw", "moderation")):
+        return "Контент не прошёл модерацию модели. Смягчите формулировку в сценарии или замените фото-референс."
+    if any(k in lo for k in ("invalidapikey", "api key not valid", "unauthorized", "invalid_api_key", "401")):
+        return "API-ключ недействителен или отозван. Проверьте ключ в Настройках или переменных Railway."
+    if any(k in lo for k in ("timed out", "timeout", "readtimeout")):
+        return "Модель отвечала слишком долго (таймаут). Повторите запрос или уменьшите длительность."
+    return txt
 
 
 # ---------------------------------------------------------------- база
@@ -475,26 +506,29 @@ def init_db() -> None:
 
 
 def fail_job(job_id: str, error: str) -> None:
+    clean = humanize_api_error(error) or error
     with db() as c:
         c.execute(
             "UPDATE jobs SET status='failed', error=?, updated_at=? WHERE id=?",
-            (error[:1000], int(time.time()), job_id),
+            (clean[:1000], int(time.time()), job_id),
         )
 
 
 def fail_upscale(upscale_id: str, error: str) -> None:
+    clean = humanize_api_error(error) or error
     with db() as c:
         c.execute(
             "UPDATE upscales SET status='failed', error=?, updated_at=? WHERE id=?",
-            (error[:1000], int(time.time()), upscale_id),
+            (clean[:1000], int(time.time()), upscale_id),
         )
 
 
 def fail_image(image_id: str, error: str) -> None:
+    clean = humanize_api_error(error) or error
     with db() as c:
         c.execute(
             "UPDATE images SET status='failed', error=?, updated_at=? WHERE id=?",
-            (error[:1000], int(time.time()), image_id),
+            (clean[:1000], int(time.time()), image_id),
         )
 
 
@@ -3842,7 +3876,7 @@ async def list_tasks(user: dict = Depends(current_user)):
             "ratio": r["ratio"] or "adaptive",
             "audio": bool(r["audio"]),
             "status": r["status"],
-            "error": r["error"],
+            "error": humanize_api_error(r["error"]),
             "price_usd": r["price_usd"],
             "favorite": bool(r["favorite"]),
             "created_at": r["created_at"],
@@ -4228,16 +4262,17 @@ async def editor_render(
         if parsed_titles:
             tmp_dir.mkdir(parents=True, exist_ok=True)
 
-        final_dur = await asyncio.to_thread(
-            _render_edited_video_sync,
-            src_path, out_file,
-            trim_start, trim_end, parsed_segments or None, speed, ratio,
-            lut if lut in COLOR_LUTS else "none",
-            brightness, contrast, saturation, warmth, tint, shadows, highlights, vignette, grain,
-            video_volume, tmp_audio, audio_offset, music_delay, audio_volume, bool(audio_fade),
-            sfx_resolved, overlay_resolved, audio_resolved,
-            cube_lut_path, parsed_titles, parsed_fx, tmp_wm, parsed_wm_cfg, tmp_dir,
-        )
+        async with get_ffmpeg_semaphore():
+            final_dur = await asyncio.to_thread(
+                _render_edited_video_sync,
+                src_path, out_file,
+                trim_start, trim_end, parsed_segments or None, speed, ratio,
+                lut if lut in COLOR_LUTS else "none",
+                brightness, contrast, saturation, warmth, tint, shadows, highlights, vignette, grain,
+                video_volume, tmp_audio, audio_offset, music_delay, audio_volume, bool(audio_fade),
+                sfx_resolved, overlay_resolved, audio_resolved,
+                cube_lut_path, parsed_titles, parsed_fx, tmp_wm, parsed_wm_cfg, tmp_dir,
+            )
     except HTTPException:
         out_file.unlink(missing_ok=True)
         raise
@@ -4400,91 +4435,92 @@ async def create_automontage(
         if tmp_music and opt_beat_sync:
             beats = await asyncio.to_thread(detect_audio_beats_sync, tmp_music, 60)
 
-        # 4. Stage A: Assemble normalized clips with beat-cuts & digital camera motion
-        assembled, cut_times, total_dur = await asyncio.to_thread(
-            _assemble_automontage_base_sync,
-            sources, work_dir, width, height, pcfg,
-            float(target_duration or 0.0), beats, bool(opt_camera),
-            keep_clip_audio=(tmp_music is None),
-        )
+        # 4. Stage A + Stage B under FFmpeg semaphore so parallel renders never OOM Railway
+        async with get_ffmpeg_semaphore():
+            assembled, cut_times, total_dur = await asyncio.to_thread(
+                _assemble_automontage_base_sync,
+                sources, work_dir, width, height, pcfg,
+                float(target_duration or 0.0), beats, bool(opt_camera),
+                keep_clip_audio=(tmp_music is None),
+            )
 
-        # 5. Build FX Hits, Auto-SFX, Color Grade & Subtitles for Stage B master render
-        fx_items: list[dict] = []
-        if opt_fx and cut_times:
-            fx_cycle = pcfg["fx_cycle"]
-            for ci, ct_sec in enumerate(cut_times[:10]):
-                fk = fx_cycle[ci % len(fx_cycle)]
-                fx_items.append({"kind": fk, "time": max(0.0, ct_sec - 0.06), "duration": 0.24 if fk == "flash" else 0.32})
+            # 5. Build FX Hits, Auto-SFX, Color Grade & Subtitles for Stage B master render
+            fx_items: list[dict] = []
+            if opt_fx and cut_times:
+                fx_cycle = pcfg["fx_cycle"]
+                for ci, ct_sec in enumerate(cut_times[:10]):
+                    fk = fx_cycle[ci % len(fx_cycle)]
+                    fx_items.append({"kind": fk, "time": max(0.0, ct_sec - 0.06), "duration": 0.24 if fk == "flash" else 0.32})
 
-        audio_items: list[dict] = []
-        if tmp_music:
-            audio_items.append({"path": tmp_music, "time": 0.0, "offset": 0.0, "volume": 0.95, "fade": True})
+            audio_items: list[dict] = []
+            if tmp_music:
+                audio_items.append({"path": tmp_music, "time": 0.0, "offset": 0.0, "volume": 0.95, "fade": True})
 
-        if opt_sfx and cut_times:
-            cut_sfx_p = resolve_sfx_path(uid, pcfg["cut_sfx"])
-            drop_sfx_p = resolve_sfx_path(uid, pcfg["drop_sfx"])
-            mid_idx = len(cut_times) // 2
-            for ci, ct_sec in enumerate(cut_times[:8]):
-                if ci == mid_idx and drop_sfx_p:
-                    audio_items.append({"path": drop_sfx_p, "time": max(0.0, ct_sec - 0.05), "offset": 0.0, "volume": 0.85, "fade": False})
-                elif cut_sfx_p:
-                    audio_items.append({"path": cut_sfx_p, "time": max(0.0, ct_sec - 0.16), "offset": 0.0, "volume": 0.65, "fade": False})
+            if opt_sfx and cut_times:
+                cut_sfx_p = resolve_sfx_path(uid, pcfg["cut_sfx"])
+                drop_sfx_p = resolve_sfx_path(uid, pcfg["drop_sfx"])
+                mid_idx = len(cut_times) // 2
+                for ci, ct_sec in enumerate(cut_times[:8]):
+                    if ci == mid_idx and drop_sfx_p:
+                        audio_items.append({"path": drop_sfx_p, "time": max(0.0, ct_sec - 0.05), "offset": 0.0, "volume": 0.85, "fade": False})
+                    elif cut_sfx_p:
+                        audio_items.append({"path": cut_sfx_p, "time": max(0.0, ct_sec - 0.16), "offset": 0.0, "volume": 0.65, "fade": False})
 
-        title_items: list[dict] = []
-        if opt_subs:
-            raw_lines = [ln.strip() for ln in re.split(r"[\n;|]+", sub_text or "") if ln.strip()]
-            if raw_lines:
-                slot_d = total_dur / len(raw_lines)
-                for li, ln in enumerate(raw_lines[:8]):
-                    title_items.append({
-                        "style": pcfg["sub_style"],
-                        "text": ln[:80],
-                        "pos": "bottom",
-                        "color": "white",
-                        "size": 5.2,
-                        "start": round(li * slot_d + 0.08, 2),
-                        "duration": round(max(0.6, slot_d - 0.14), 2),
-                    })
-            else:
-                tr_src = tmp_music or assembled
-                ai_caps = await transcribe_audio_gemini(tr_src, total_dur)
-                for cap in ai_caps[:8]:
-                    title_items.append({
-                        "style": pcfg["sub_style"],
-                        "text": cap["text"],
-                        "pos": "bottom",
-                        "color": "white",
-                        "size": 5.2,
-                        "start": cap["start"],
-                        "duration": cap["duration"],
-                    })
+            title_items: list[dict] = []
+            if opt_subs:
+                raw_lines = [ln.strip() for ln in re.split(r"[\n;|]+", sub_text or "") if ln.strip()]
+                if raw_lines:
+                    slot_d = total_dur / len(raw_lines)
+                    for li, ln in enumerate(raw_lines[:8]):
+                        title_items.append({
+                            "style": pcfg["sub_style"],
+                            "text": ln[:80],
+                            "pos": "bottom",
+                            "color": "white",
+                            "size": 5.2,
+                            "start": round(li * slot_d + 0.08, 2),
+                            "duration": round(max(0.6, slot_d - 0.14), 2),
+                        })
+                else:
+                    tr_src = tmp_music or assembled
+                    ai_caps = await transcribe_audio_gemini(tr_src, total_dur)
+                    for cap in ai_caps[:8]:
+                        title_items.append({
+                            "style": pcfg["sub_style"],
+                            "text": cap["text"],
+                            "pos": "bottom",
+                            "color": "white",
+                            "size": 5.2,
+                            "start": cap["start"],
+                            "duration": cap["duration"],
+                        })
 
-        if opt_rec_tc:
-            title_items.append({"style": "rec_tc", "text": "", "pos": "corner_tl", "color": "white", "size": 3.2, "start": 0.0, "duration": total_dur})
+            if opt_rec_tc:
+                title_items.append({"style": "rec_tc", "text": "", "pos": "corner_tl", "color": "white", "size": 3.2, "start": 0.0, "duration": total_dur})
 
-        use_lut = "none"
-        cube_path = None
-        if opt_color:
-            chosen = pcfg["lut"] if (not lut or lut == "auto") else lut
-            if chosen.startswith("cube_"):
-                cube_path = resolve_user_lut_path(uid, chosen)
-            elif chosen in COLOR_LUTS:
-                use_lut = chosen
+            use_lut = "none"
+            cube_path = None
+            if opt_color:
+                chosen = pcfg["lut"] if (not lut or lut == "auto") else lut
+                if chosen.startswith("cube_"):
+                    cube_path = resolve_user_lut_path(uid, chosen)
+                elif chosen in COLOR_LUTS:
+                    use_lut = chosen
 
-        # 6. Stage B: Master render via proven FFmpeg pipeline
-        final_dur = await asyncio.to_thread(
-            _render_edited_video_sync,
-            assembled, out_file,
-            0.0, total_dur, [(0.0, total_dur)], 1.0, ratio,
-            use_lut,
-            0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0,
-            pcfg["vig"] if opt_color else 0.0,
-            pcfg["grain"] if opt_color else 0.0,
-            0.25 if tmp_music else 1.0,
-            None, 0.0, 0.0, 0.0, False,
-            None, None, audio_items,
-            cube_path, title_items, fx_items, None, None, work_dir,
-        )
+            # 6. Stage B: Master render via proven FFmpeg pipeline
+            final_dur = await asyncio.to_thread(
+                _render_edited_video_sync,
+                assembled, out_file,
+                0.0, total_dur, [(0.0, total_dur)], 1.0, ratio,
+                use_lut,
+                0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0,
+                pcfg["vig"] if opt_color else 0.0,
+                pcfg["grain"] if opt_color else 0.0,
+                0.25 if tmp_music else 1.0,
+                None, 0.0, 0.0, 0.0, False,
+                None, None, audio_items,
+                cube_path, title_items, fx_items, None, None, work_dir,
+            )
     except HTTPException:
         out_file.unlink(missing_ok=True)
         raise
@@ -4570,7 +4606,8 @@ async def stitch_clips(
                 tmp_audio = tdir / f"music{sfx}"
                 tmp_audio.write_bytes(data)
 
-        total_dur = await asyncio.to_thread(_stitch_videos_sync, clip_paths, out_file, tmp_audio, width, height)
+        async with get_ffmpeg_semaphore():
+            total_dur = await asyncio.to_thread(_stitch_videos_sync, clip_paths, out_file, tmp_audio, width, height)
     except Exception as exc:
         out_file.unlink(missing_ok=True)
         raise HTTPException(500, str(exc))
