@@ -1710,10 +1710,25 @@ def _render_edited_video_sync(
         a_time = max(0.0, float(at.get("time", 0.0)))
         a_vol = max(0.05, min(2.0, float(at.get("volume", 1.0))))
         a_fade_flag = bool(at.get("fade", False))
+        a_fade_in = max(0.0, float(at.get("fade_in", 0.0) or 0.0))
+        a_fade_out = max(0.0, float(at.get("fade_out", 0.0) or 0.0))
         ms = max(0, int(round(a_time * 1000)))
         delay_f = f",adelay={ms}|{ms}" if ms > 5 else ""
         rem_d = max(0.2, final_dur - a_time)
-        f_sub = f",afade=t=in:st=0:d=0.35,afade=t=out:st={max(0.0, rem_d - 0.8):.2f}:d=0.8" if (a_fade_flag and rem_d > 1.5) else ""
+        clip_d = float(at.get("duration", 0.0) or 0.0)
+        eff_d = min(rem_d, clip_d) if clip_d > 0.15 else rem_d
+        f_parts: list[str] = []
+        if a_fade_in > 0.02:
+            fi = min(a_fade_in, eff_d * 0.48)
+            f_parts.append(f"afade=t=in:st=0:d={fi:.2f}")
+        elif a_fade_flag and eff_d > 1.5:
+            f_parts.append("afade=t=in:st=0:d=0.35")
+        if a_fade_out > 0.02:
+            fo = min(a_fade_out, eff_d * 0.48)
+            f_parts.append(f"afade=t=out:st={max(0.0, eff_d - fo):.2f}:d={fo:.2f}")
+        elif a_fade_flag and eff_d > 1.5:
+            f_parts.append(f"afade=t=out:st={max(0.0, eff_d - 0.8):.2f}:d=0.8")
+        f_sub = ("," + ",".join(f_parts)) if f_parts else ""
         lbl = f"[a_trk_{a_n}]"
         filter_parts.append(
             f"[{a_idx}:a]aformat=sample_rates=44100:channel_layouts=stereo,"
@@ -2996,7 +3011,7 @@ def is_allowed(user_id: int) -> bool:
 
 def main_menu_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="Открыть Lilmonako Studio 9.0", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=90")),
+        InlineKeyboardButton(text="Открыть Lilmonako Studio 10.0", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=100")),
     ]])
 
 
@@ -3055,7 +3070,7 @@ async def on_web_app_data(message: Message):
 async def setup_menu(bot: Bot) -> None:
     try:
         await bot.set_chat_menu_button(
-            menu_button=MenuButtonWebApp(text="Студия", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=90"))
+            menu_button=MenuButtonWebApp(text="Студия", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=100"))
         )
     except Exception as exc:
         print("menu button setup failed:", exc)
@@ -3129,7 +3144,7 @@ async def lifespan(app: FastAPI):
 
 # ---------------------------------------------------------------- FastAPI
 
-app = FastAPI(title="Lilmonako Studio Pro 9.0", lifespan=lifespan)
+app = FastAPI(title="Lilmonako Studio Pro 10.0", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -3149,7 +3164,7 @@ async def health():
     gem_ok = bool(get_gemini_key())
     return {
         "ok": True,
-        "version": "9.0",
+        "version": "10.0",
         "happywan": bool(DASHSCOPE_API_KEY and WORKSPACE_ID),
         "kling": fal_ok,
         "seedance": fal_ok,
@@ -3911,7 +3926,19 @@ async def delete_task(job_id: str, user: dict = Depends(current_user)):
     return {"ok": True}
 
 
-@app.get("/api/tasks/{job_id}/video")
+def _media_download_response(path: Path, media_type: str, filename: str, download: int) -> FileResponse:
+    headers = {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Expose-Headers": "Content-Disposition, Content-Length",
+    }
+    if download:
+        headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+        headers["Cache-Control"] = "no-store"
+        return FileResponse(path, media_type=media_type, filename=filename, headers=headers)
+    return FileResponse(path, media_type=media_type, headers=headers)
+
+
+@app.api_route("/api/tasks/{job_id}/video", methods=["GET", "HEAD"])
 async def get_video(job_id: str, token: str = "", download: int = 0):
     with db() as c:
         r = c.execute("SELECT user_id, video_file, status FROM jobs WHERE id=?", (job_id,)).fetchone()
@@ -3921,9 +3948,55 @@ async def get_video(job_id: str, token: str = "", download: int = 0):
     path = VIDEO_DIR / r["video_file"]
     if not path.is_file():
         raise HTTPException(404, "Файл отсутствует")
-    if download:
-        return FileResponse(path, media_type="video/mp4", filename=f"lilmonako_{job_id[:8]}.mp4")
-    return FileResponse(path, media_type="video/mp4")
+    return _media_download_response(path, "video/mp4", f"lilmonako_{job_id[:8]}.mp4", download)
+
+
+class SendTelegramBody(BaseModel):
+    kind: str = "video"
+    item_id: str = ""
+
+
+@app.post("/api/media/send-telegram")
+async def send_media_to_telegram(body: SendTelegramBody, user: dict = Depends(current_user)):
+    uid = int(user["id"])
+    kind = (body.kind or "video").strip().lower()
+    iid = (body.item_id or "").strip()
+    if not iid:
+        raise HTTPException(400, "Не указан ID файла")
+    if bot_instance is None:
+        raise HTTPException(503, "Telegram-бот не подключён на сервере")
+
+    if kind == "upscale":
+        with db() as c:
+            r = c.execute("SELECT video_file, target, status FROM upscales WHERE id=? AND user_id=?", (iid, uid)).fetchone()
+        if not r or r["status"] != "done" or not r["video_file"]:
+            raise HTTPException(404, "Апскейл не найден")
+        path = VIDEO_DIR / r["video_file"]
+        if not path.is_file():
+            raise HTTPException(404, "Файл отсутствует")
+        await notify_video(uid, path, f"Lilmonako {r['target'].upper()} · {iid[:8]}")
+        return {"ok": True, "message": "Отправлено в чат Telegram"}
+
+    if kind == "image":
+        with db() as c:
+            r = c.execute("SELECT image_file, prompt, status FROM images WHERE id=? AND user_id=?", (iid, uid)).fetchone()
+        if not r or r["status"] != "done" or not r["image_file"]:
+            raise HTTPException(404, "Изображение не найдено")
+        path = IMAGE_DIR / r["image_file"]
+        if not path.is_file():
+            raise HTTPException(404, "Файл отсутствует")
+        await notify_image(uid, path, f"Nano Banana · {(r['prompt'] or '')[:140]}")
+        return {"ok": True, "message": "Отправлено в чат Telegram"}
+
+    with db() as c:
+        r = c.execute("SELECT video_file, prompt, status FROM jobs WHERE id=? AND user_id=?", (iid, uid)).fetchone()
+    if not r or r["status"] != "done" or not r["video_file"]:
+        raise HTTPException(404, "Видео не найдено")
+    path = VIDEO_DIR / r["video_file"]
+    if not path.is_file():
+        raise HTTPException(404, "Файл отсутствует")
+    await notify_video(uid, path, f"Lilmonako · {(r['prompt'] or '')[:140]}")
+    return {"ok": True, "message": "Отправлено в чат Telegram"}
 
 
 # ---------------------------------------------------------------- API: Прямой Видеоредактор, Вырезка Кадра и Склейка
@@ -4108,8 +4181,11 @@ async def editor_render(
                             "path": ap,
                             "time": max(0.0, float(at.get("time", 0.0))),
                             "offset": max(0.0, float(at.get("offset", 0.0))),
+                            "duration": max(0.0, float(at.get("duration", 0.0) or 0.0)),
                             "volume": max(0.0, min(2.0, float(at.get("volume", 1.0)))),
                             "fade": bool(at.get("fade", False)),
+                            "fade_in": max(0.0, min(10.0, float(at.get("fade_in", 0.0) or 0.0))),
+                            "fade_out": max(0.0, min(10.0, float(at.get("fade_out", 0.0) or 0.0))),
                         })
         except Exception:
             audio_resolved = []
@@ -4576,7 +4652,7 @@ async def get_upscale(upscale_id: str, user: dict = Depends(current_user)):
     }
 
 
-@app.get("/api/upscales/{upscale_id}/video")
+@app.api_route("/api/upscales/{upscale_id}/video", methods=["GET", "HEAD"])
 async def get_upscale_video(upscale_id: str, token: str = "", download: int = 0):
     with db() as c:
         r = c.execute("SELECT user_id, video_file, target, status FROM upscales WHERE id=?", (upscale_id,)).fetchone()
@@ -4586,9 +4662,7 @@ async def get_upscale_video(upscale_id: str, token: str = "", download: int = 0)
     path = VIDEO_DIR / r["video_file"]
     if not path.is_file():
         raise HTTPException(404, "Файл отсутствует")
-    if download:
-        return FileResponse(path, media_type="video/mp4", filename=f"lilmonako_{r['target']}_{upscale_id[:8]}.mp4")
-    return FileResponse(path, media_type="video/mp4")
+    return _media_download_response(path, "video/mp4", f"lilmonako_{r['target']}_{upscale_id[:8]}.mp4", download)
 
 
 # ---------------------------------------------------------------- API: Nano Banana
@@ -4725,7 +4799,7 @@ async def delete_image_job(image_id: str, user: dict = Depends(current_user)):
     return {"ok": True}
 
 
-@app.get("/api/images/{image_id}/file")
+@app.api_route("/api/images/{image_id}/file", methods=["GET", "HEAD"])
 async def get_image_file(image_id: str, token: str = "", download: int = 0):
     with db() as c:
         r = c.execute("SELECT user_id, image_file, mime_type, status FROM images WHERE id=?", (image_id,)).fetchone()
@@ -4736,9 +4810,7 @@ async def get_image_file(image_id: str, token: str = "", download: int = 0):
     if not path.is_file():
         raise HTTPException(404, "Файл отсутствует")
     mt = r["mime_type"] or guess_image_mime(path)
-    if download:
-        return FileResponse(path, media_type=mt, filename=f"lilmonako_img_{image_id[:8]}{path.suffix}")
-    return FileResponse(path, media_type=mt)
+    return _media_download_response(path, mt, f"lilmonako_img_{image_id[:8]}{path.suffix}", download)
 
 
 # ---------------------------------------------------------------- API: AI-Режиссёр (Gemini)
