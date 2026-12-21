@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="https://telegram.org/js/telegram-web-app.js?65"></script>
-  <link rel="stylesheet" href="/static/app.css?v=9">
+  <link rel="stylesheet" href="/static/app.css?v=10">
 </head>
 <body data-mode="video" data-engine="happywan" data-mobile-view="create" data-ed-tab="cut">
   <div class="ambient" aria-hidden="true">
@@ -42,6 +42,10 @@
         <button class="top-mode-btn" data-set-mode="montage" role="tab">
           <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h16"/><circle cx="17" cy="12" r="2.5"/></svg>
           Монтаж
+        </button>
+        <button class="top-mode-btn" data-set-mode="lab" role="tab">
+          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.4"/><circle cx="15.5" cy="8.5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="8.5" cy="15.5" r="1.4"/><circle cx="15.5" cy="15.5" r="1.4"/></svg>
+          Лаб
         </button>
       </div>
 
@@ -100,7 +104,10 @@
                 <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="10.5" r="1.4"/><path d="M21 16l-5-4-6 6"/></svg>
                 <span id="mediaCardTitle">Референсы</span>
               </span>
-              <span class="hint-pill">Drop · Ctrl+V</span>
+              <div style="display:flex;align-items:center;gap:5px">
+                <span class="hint-pill" id="mediaCountPill">0 / 50 фото</span>
+                <span class="hint-pill">Ctrl+V</span>
+              </div>
             </div>
 
             <div id="srcVideoSlot" style="display:none;margin-bottom:9px">
@@ -137,7 +144,7 @@
                 <div class="drop-icon"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div>
                 <div class="drop-text">
                   <strong>Добавить референс-фото</strong>
-                  <small>Персонаж, локация или стиль · JPG, PNG, WEBP</small>
+                  <small id="videoPhotoLimitHint">До 50 фото в HappyWan · клик по фото вставляет @Image в промпт</small>
                 </div>
               </label>
             </div>
@@ -171,8 +178,64 @@
               </div>
             </div>
 
-            <textarea id="videoPrompt" maxlength="20000"
-              placeholder="Опиши сцену, свет, действие и атмосферу… (Ctrl+Enter для запуска)"></textarea>
+            <!-- Clickable @Image1 / @Audio1 / @Video1 Quick-Tag Strip -->
+            <div class="asset-tag-bar" id="promptAssetTags"></div>
+
+            <div class="prompt-wrap">
+              <textarea id="videoPrompt" maxlength="20000"
+                placeholder="Опиши сцену… Введи @ чтобы отметить конкретное загруженное фото (@Image1), звук или камеру"></textarea>
+              <div class="mention-popup" id="mentionPopup" role="listbox" aria-label="Упомянуть референс"></div>
+            </div>
+
+            <!-- Interactive Collapsible Visual Scene & Lighting Builder -->
+            <details class="glass-fold" id="sceneBuilderFold" style="margin-top:9px">
+              <summary>
+                <span class="fold-title">
+                  <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+                  Пульт кадра и света
+                </span>
+                <span class="hint-pill" id="sceneLookSummary">Выбрать</span>
+              </summary>
+              <div class="fold-body">
+                <div class="scene-mood-bar" id="sceneMoodBar"><span>Выбери план, свет и плёнку ниже</span></div>
+                <div class="sb-group">
+                  <span class="director-label">План (Shot)</span>
+                  <div class="style-chips" id="sbShotChips">
+                    <button type="button" class="chip" data-sb="shot" data-val="extreme macro detail shot">Макро</button>
+                    <button type="button" class="chip" data-sb="shot" data-val="expressive close-up portrait">Крупный</button>
+                    <button type="button" class="chip" data-sb="shot" data-val="medium cinematic waist-up shot">Средний</button>
+                    <button type="button" class="chip" data-sb="shot" data-val="sweeping ultra-wide establishing shot">Общий</button>
+                    <button type="button" class="chip" data-sb="shot" data-val="dramatic low-angle hero shot">Снизу</button>
+                    <button type="button" class="chip" data-sb="shot" data-val="symmetrical top-down overhead shot">Сверху</button>
+                  </div>
+                </div>
+                <div class="sb-group">
+                  <span class="director-label">Свет и атмосфера</span>
+                  <div class="style-chips" id="sbLightChips">
+                    <button type="button" class="chip" data-sb="light" data-val="warm golden hour sunlight with long shadows" data-grad="linear-gradient(90deg,#f59e0b,#ea580c,#1c1917)">Золотой час</button>
+                    <button type="button" class="chip" data-sb="light" data-val="vibrant cyberpunk neon reflections on wet asphalt" data-grad="linear-gradient(90deg,#06b6d4,#a855f7,#ec4899)">Неон</button>
+                    <button type="button" class="chip" data-sb="light" data-val="crisp studio rim lighting against deep obsidian backdrop" data-grad="linear-gradient(90deg,#64748b,#f8fafc,#0f172a)">Студия Rim</button>
+                    <button type="button" class="chip" data-sb="light" data-val="cold misty morning overcast cinematic fog" data-grad="linear-gradient(90deg,#0ea5e9,#94a3b8,#1e293b)">Холодный туман</button>
+                    <button type="button" class="chip" data-sb="light" data-val="dramatic backlit silhouette glowing through haze" data-grad="linear-gradient(90deg,#f5d08a,#451a03,#09090b)">Контровой</button>
+                    <button type="button" class="chip" data-sb="light" data-val="high-contrast film noir chiaroscuro shadows" data-grad="linear-gradient(90deg,#e5e7eb,#374151,#030712)">Нуар</button>
+                  </div>
+                </div>
+                <div class="sb-group">
+                  <span class="director-label">Оптика / Плёнка</span>
+                  <div class="style-chips" id="sbFilmChips">
+                    <button type="button" class="chip" data-sb="film" data-val="shot on ARRI Alexa Mini LF 35mm, natural film grain">ARRI 35mm</button>
+                    <button type="button" class="chip" data-sb="film" data-val="Kodak Portra 400 organic halation and warm skin tones">Kodak Portra</button>
+                    <button type="button" class="chip" data-sb="film" data-val="anamorphic cinema lens with subtle horizontal blue flares">Анаморфот</button>
+                    <button type="button" class="chip" data-sb="film" data-val="ultra-sharp IMAX 70mm crystal clarity">IMAX Clean</button>
+                    <button type="button" class="chip" data-sb="film" data-val="authentic 1990s retro VHS analog texture and chromatic aberration">VHS 90s</button>
+                  </div>
+                </div>
+                <div style="display:flex;gap:6px;margin-top:4px">
+                  <button type="button" class="btn-xs accent" id="insertSceneLookBtn" style="flex:1;justify-content:center">+ Вставить в промпт</button>
+                  <button type="button" class="btn-xs" id="clearSceneLookBtn">Сброс</button>
+                </div>
+              </div>
+            </details>
 
             <div class="vault-drawer" id="promptVaultDrawer">
               <div style="display:flex;gap:6px">
@@ -525,13 +588,13 @@
             </button>
           </div>
 
-          <!-- TOOL TAB 1: CUT / V1 SOURCE / V2 VIDEO OVERLAYS / SPEED -->
+          <!-- TOOL TAB 1: DECLUTTERED CUT / FX HITS / SPEED + FOLDABLE V2 & FILE SETTINGS -->
           <div class="ed-subpane active" id="edPaneCut">
             <section class="card">
               <div class="sec-head">
                 <span class="label">
                   <svg viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="2.5"/><path d="M16 10l6-3v10l-6-3z"/></svg>
-                  Основной слой (V1)
+                  Основное видео (V1)
                 </span>
                 <span class="hint-pill" id="edSourceTag">Не выбрано</span>
               </div>
@@ -539,51 +602,10 @@
                 <div class="drop-icon"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div>
                 <div class="drop-text">
                   <strong>Загрузить видео V1 (MP4 / MOV)</strong>
-                  <small>Или нажми «Монтаж» на любом видео в галерее</small>
+                  <small>Или нажми «Монтаж» на карточке в галерее</small>
                 </div>
               </label>
               <input id="edVideoInput" type="file" accept="video/*,.mp4,.mov,.webm">
-
-              <!-- Multi-Layer Video V2 Overlay Adder -->
-              <div class="v2-box">
-                <div class="sec-head" style="margin-bottom:7px">
-                  <span class="label" style="font-size:12px">
-                    <svg viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-                    Видео поверх (Слой V2 · PiP / Сплит / Screen)
-                  </span>
-                  <label class="btn-xs accent" for="edOverlayInput" style="cursor:pointer">+ С ПК</label>
-                  <input id="edOverlayInput" type="file" accept="video/*,.mp4,.mov,.webm">
-                </div>
-                <div class="v2-gallery-strip" id="edOverlayGalleryStrip"></div>
-              </div>
-
-              <div class="grid-2" style="margin-top:10px">
-                <div class="field">
-                  <label for="edTitle">Название файла</label>
-                  <input type="text" id="edTitle" value="Мастер-монтаж" style="padding:8px 10px;font-size:12.5px">
-                </div>
-                <div class="field">
-                  <label for="edRatio">Кадрирование</label>
-                  <select id="edRatio" style="padding:8px 10px;font-size:12.5px">
-                    <option value="keep" selected>Как в оригинале</option>
-                    <option value="16:9">16:9 · Кино</option>
-                    <option value="9:16">9:16 · Reels / Shorts</option>
-                    <option value="1:1">1:1 · Квадрат</option>
-                  </select>
-                </div>
-              </div>
-
-              <div class="field" style="margin-top:10px">
-                <label>Скорость воспроизведения</label>
-                <div class="seg-pills" id="edSpeedPills">
-                  <button type="button" class="seg-pill" data-spd="0.5">0.5x</button>
-                  <button type="button" class="seg-pill" data-spd="0.75">0.75x</button>
-                  <button type="button" class="seg-pill active" data-spd="1">1.0x</button>
-                  <button type="button" class="seg-pill" data-spd="1.25">1.25x</button>
-                  <button type="button" class="seg-pill" data-spd="1.5">1.5x</button>
-                  <button type="button" class="seg-pill" data-spd="2">2.0x</button>
-                </div>
-              </div>
 
               <!-- 1-Click Cinema Visual FX Hits on Timeline -->
               <div class="v2-box" style="margin-top:10px">
@@ -592,7 +614,7 @@
                     <svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
                     Кино-удары FX (в точку курсора)
                   </span>
-                  <span class="hint-pill">Под бит</span>
+                  <span class="hint-pill">1 клик</span>
                 </div>
                 <div class="fx-hit-bar" id="fxHitBar">
                   <button type="button" class="chip" data-fx="shake">Impact Shake</button>
@@ -603,10 +625,69 @@
                 </div>
               </div>
 
+              <div class="field" style="margin-top:10px">
+                <label>Скорость клипа</label>
+                <div class="seg-pills" id="edSpeedPills">
+                  <button type="button" class="seg-pill" data-spd="0.5">0.5x</button>
+                  <button type="button" class="seg-pill" data-spd="0.75">0.75x</button>
+                  <button type="button" class="seg-pill active" data-spd="1">1.0x</button>
+                  <button type="button" class="seg-pill" data-spd="1.25">1.25x</button>
+                  <button type="button" class="seg-pill" data-spd="1.5">1.5x</button>
+                  <button type="button" class="seg-pill" data-spd="2">2.0x</button>
+                </div>
+              </div>
+
+              <!-- Foldable Multi-Layer V2 Overlay (keeps panel clean until needed) -->
+              <details class="glass-fold" id="v2Fold" style="margin-top:10px">
+                <summary>
+                  <span class="fold-title">
+                    <svg viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+                    Видео поверх (V2 · PiP / Сплит)
+                  </span>
+                  <span class="hint-pill">Слой V2</span>
+                </summary>
+                <div class="fold-body">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px">
+                    <span style="font-size:11px;color:var(--text-3)">Выбери из галереи или загрузи с ПК:</span>
+                    <label class="btn-xs accent" for="edOverlayInput" style="cursor:pointer">+ С ПК</label>
+                    <input id="edOverlayInput" type="file" accept="video/*,.mp4,.mov,.webm">
+                  </div>
+                  <div class="v2-gallery-strip" id="edOverlayGalleryStrip"></div>
+                </div>
+              </details>
+
+              <!-- Foldable Output File & Aspect Ratio -->
+              <details class="glass-fold" style="margin-top:8px">
+                <summary>
+                  <span class="fold-title">
+                    <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M8 10h8M8 14h5"/></svg>
+                    Формат и имя файла
+                  </span>
+                  <span class="hint-pill" id="edRatioBadge">Оригинал</span>
+                </summary>
+                <div class="fold-body">
+                  <div class="grid-2" style="margin-top:0">
+                    <div class="field">
+                      <label for="edTitle">Название файла</label>
+                      <input type="text" id="edTitle" value="Мастер-монтаж" style="padding:8px 10px;font-size:12.5px">
+                    </div>
+                    <div class="field">
+                      <label for="edRatio">Кадрирование</label>
+                      <select id="edRatio" style="padding:8px 10px;font-size:12.5px">
+                        <option value="keep" selected>Как в оригинале</option>
+                        <option value="16:9">16:9 · Кино</option>
+                        <option value="9:16">9:16 · Reels / Shorts</option>
+                        <option value="1:1">1:1 · Квадрат</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              </details>
+
               <div class="nle-cut-info">
                 <div>
-                  <div style="font-size:11.5px;font-weight:650" id="edSegSummary">Сегментов V1: 0</div>
-                  <div style="font-size:10.5px;color:var(--text-3)">Тяни края клипа, жми B (разрез) или Ctrl+Z (отмена)</div>
+                  <div style="font-size:11.5px;font-weight:650" id="edSegSummary">V1: 0</div>
+                  <div style="font-size:10.5px;color:var(--text-3)">Веди ползунок по любому месту дорожки · B (разрез)</div>
                 </div>
                 <button type="button" class="btn-xs" id="edResetCutsBtn">Сброс</button>
               </div>
@@ -859,13 +940,109 @@
             </section>
           </div>
 
-          <!-- PERSISTENT EXPORT BAR (always accessible in Cut / SFX / Color tabs) -->
+          <!-- PERSISTENT EXPORT BAR (always accessible in Cut / Titles / SFX / Color tabs) -->
           <section class="card" id="edExportCard" style="padding:12px 14px">
             <button class="btn-primary tinted" id="edExportBtn" style="margin-top:0">
               <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16"/></svg>
               Сохранить монтаж в MP4 (бесплатно)
             </button>
             <div class="inline-gen" id="edExportStatus"></div>
+          </section>
+        </div>
+
+        <!-- PANE 4: CREATIVE LAB (Fun & Useful: Cinema Slot Roulette + BPM Tap Calculator + Palette Extractor) -->
+        <div class="pane" id="paneLab">
+          <!-- 1. Cinema Slot Roulette -->
+          <section class="card">
+            <div class="sec-head">
+              <span class="label">
+                <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.4"/><circle cx="15.5" cy="8.5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="8.5" cy="15.5" r="1.4"/><circle cx="15.5" cy="15.5" r="1.4"/></svg>
+                Сценарный барабан
+              </span>
+              <span class="hint-pill">Рулетка идей</span>
+            </div>
+            <p style="margin:0 0 10px;font-size:11.5px;color:var(--text-2)">
+              Крути 3 барабана для вирусных идей клипов и Reels. Нажми «Фикс» на удачной ячейке, чтобы зафиксировать её.
+            </p>
+
+            <div class="slot-machine" id="slotMachine">
+              <div class="slot-col" data-reel="0">
+                <div class="slot-col-head">
+                  <span>Герой / Объект</span>
+                  <button type="button" class="slot-lock-btn" data-lock="0" title="Зафиксировать ячейку">Фикс</button>
+                </div>
+                <div class="slot-window" id="slotWin0">Самурай в хроме</div>
+              </div>
+              <div class="slot-col" data-reel="1">
+                <div class="slot-col-head">
+                  <span>Локация / Мир</span>
+                  <button type="button" class="slot-lock-btn" data-lock="1" title="Зафиксировать ячейку">Фикс</button>
+                </div>
+                <div class="slot-window" id="slotWin1">Ночная заправка в пустыне</div>
+              </div>
+              <div class="slot-col" data-reel="2">
+                <div class="slot-col-head">
+                  <span>Твист / Кадр</span>
+                  <button type="button" class="slot-lock-btn" data-lock="2" title="Зафиксировать ячейку">Фикс</button>
+                </div>
+                <div class="slot-window" id="slotWin2">Сверхмедленный дождь вверх, ARRI 35mm</div>
+              </div>
+            </div>
+
+            <div class="slot-actions">
+              <button type="button" class="btn-primary tinted" id="spinSlotsBtn" style="margin-top:0">
+                <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0113.7-5.6L20 9M20 12a8 8 0 01-13.7 5.6L4 15"/><path d="M20 4v5h-5M4 20v-5h5"/></svg>
+                Крутить барабан
+              </button>
+              <div style="display:flex;gap:6px;margin-top:8px">
+                <button type="button" class="btn-xs accent" id="slotToVideoBtn" style="flex:1;justify-content:center;padding:8px">Забрать в Видео</button>
+                <button type="button" class="btn-xs" id="slotToImageBtn" style="flex:1;justify-content:center;padding:8px">Забрать в Фото</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2. Tactile BPM & Beat-Cut Calculator -->
+          <section class="card">
+            <div class="sec-head">
+              <span class="label">
+                <svg viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+                Тап-ритм BPM и нарезка
+              </span>
+              <button type="button" class="btn-xs" id="bpmResetBtn">Сброс</button>
+            </div>
+            <div class="bpm-stage">
+              <button type="button" class="bpm-pad" id="bpmTapPad">
+                <span class="bpm-num" id="bpmVal">--</span>
+                <span class="bpm-sub" id="bpmSub">ТАПАЙ В РИТМ ТРЕКА</span>
+              </button>
+              <div class="bpm-cuts" id="bpmCuts">
+                <div style="font-size:11.5px;color:var(--text-3);text-align:center">Нажми 3+ раза в ритм (или жми Пробел) — посчитаю идеальную длину сцен в секундах</div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 3. Cinema Color Palette Extractor -->
+          <section class="card">
+            <div class="sec-head">
+              <span class="label">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="9.5" cy="9" r="1.2"/><circle cx="14.5" cy="9" r="1.2"/><circle cx="8.5" cy="13.5" r="1.2"/><circle cx="15" cy="14" r="1.2"/></svg>
+                Кино-палитра из кадра
+              </span>
+              <span class="hint-pill" id="paletteMoodTag">5 цветов</span>
+            </div>
+            <label class="drop" id="paletteDrop" for="paletteFileInput">
+              <div class="drop-icon"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div>
+              <div class="drop-text">
+                <strong>Загрузить референс-кадр</strong>
+                <small>Вытащу 5 главных цветов и готовый цвет-промпт</small>
+              </div>
+            </label>
+            <input id="paletteFileInput" type="file" accept="image/*">
+            <div class="v2-gallery-strip" id="paletteGalleryStrip" style="margin-top:8px"></div>
+            <div class="palette-swatches" id="paletteSwatches"></div>
+            <button type="button" class="btn-xs accent" id="paletteToPromptBtn" style="display:none;width:100%;justify-content:center;margin-top:9px;padding:8px">
+              + Вставить кино-палитру в промпт Видео
+            </button>
           </section>
         </div>
       </aside>
@@ -895,26 +1072,36 @@
             </div>
           </div>
 
-          <!-- NLE Transport, Undo/Redo, Beat Snap & Cut Bar -->
+          <!-- Draggable Vertical Monitor/Timeline Resizer -->
+          <div class="ed-vert-splitter" id="edVertSplitter" title="Потяни вверх/вниз, чтобы изменить размер монитора и таймлайна"></div>
+
+          <!-- Clean Streamlined NLE Transport Bar -->
           <div class="nle-toolbar">
             <button type="button" class="btn-xs accent" id="edPlayBtn">Воспроизвести</button>
             <span class="ed-timecode" id="edTimecode">00:00.0 / 00:00.0</span>
-            <span class="hint-pill" id="edCutSummary">Итог: 0.0с</span>
+            <span class="hint-pill" id="edCutSummary" style="display:none">0.0с</span>
 
             <div class="nle-tool-group">
-              <button type="button" class="btn-xs" id="edUndoBtn" title="Отменить (Ctrl+Z)" disabled>Отмена</button>
-              <button type="button" class="btn-xs" id="edRedoBtn" title="Вернуть (Ctrl+Shift+Z)" disabled>Вернуть</button>
+              <button type="button" class="btn-xs" id="edUndoBtn" title="Отменить (Ctrl+Z)" disabled>
+                <svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 00-4-4H4"/></svg>
+              </button>
+              <button type="button" class="btn-xs" id="edRedoBtn" title="Вернуть (Ctrl+Shift+Z)" disabled>
+                <svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M4 20v-7a4 4 0 014-4h12"/></svg>
+              </button>
               <button type="button" class="btn-xs" id="edSplitBtn" title="Разрезать в позиции курсора (клавиша B)">
                 <svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><line x1="20" y1="4" x2="8.1" y2="15.9"/><line x1="14.5" y1="14.5" x2="20" y2="20"/><line x1="8.1" y1="8.1" x2="12" y2="12"/></svg>
-                Разрезать
+                Разрез
               </button>
-              <button type="button" class="btn-xs danger" id="edDelSegBtn" title="Удалить выбранный сегмент (Delete)">Удалить</button>
-              <button type="button" class="btn-xs" id="edSnapBeatBtn" title="Магнитное прилипание к битам музыки">Магнит бит</button>
+              <button type="button" class="btn-xs danger" id="edDelSegBtn" title="Удалить выбранный элемент (Delete)">
+                <svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
+              </button>
+              <button type="button" class="btn-xs" id="edSnapBeatBtn" style="display:none" title="Магнитное прилипание к битам музыки">Бит</button>
             </div>
 
             <div class="nle-zoom-wrap">
               <span>Зум</span>
-              <input id="edZoom" type="range" min="1" max="4" step="0.25" value="1">
+              <input id="edZoom" type="range" min="1" max="6" step="0.25" value="1">
+              <button type="button" class="btn-xs" id="edWideTimelineBtn" title="Растянуть таймлайн на всю ширину экрана">Шире</button>
             </div>
           </div>
 
@@ -989,7 +1176,7 @@
     </div>
   </div>
 
-  <!-- Mobile Bottom Dock -->
+  <!-- Mobile Bottom Liquid Glass Dock (5 clean items) -->
   <nav class="mobile-dock" aria-label="Навигация">
     <button class="dock-btn active" id="dockVideo" data-dock="video">
       <svg viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="2.5"/><path d="M16 10l6-3v10l-6-3z"/></svg>
@@ -1002,6 +1189,10 @@
     <button class="dock-btn" id="dockMontage" data-dock="montage">
       <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h16"/><circle cx="17" cy="12" r="2.5"/></svg>
       <span>Монтаж</span>
+    </button>
+    <button class="dock-btn" id="dockLab" data-dock="lab">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.4"/><circle cx="15.5" cy="8.5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="8.5" cy="15.5" r="1.4"/><circle cx="15.5" cy="15.5" r="1.4"/></svg>
+      <span>Лаб</span>
     </button>
     <button class="dock-btn" id="dockGallery" data-dock="gallery">
       <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
@@ -1094,6 +1285,6 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script src="/static/app.js?v=9"></script>
+  <script src="/static/app.js?v=10"></script>
 </body>
 </html>

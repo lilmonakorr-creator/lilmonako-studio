@@ -123,8 +123,8 @@ WEB_LOGIN_TTL = 10 * 60
 DEV_BYPASS_USER_ID = os.getenv("DEV_BYPASS_USER_ID", "").strip()
 
 MAX_FILE_BYTES = int(os.getenv("MAX_FILE_BYTES", str(45 * 1024 * 1024)))
-MAX_TOTAL_BYTES = int(os.getenv("MAX_TOTAL_BYTES", str(90 * 1024 * 1024)))
-MAX_FILES = int(os.getenv("MAX_FILES", "10"))
+MAX_TOTAL_BYTES = int(os.getenv("MAX_TOTAL_BYTES", str(180 * 1024 * 1024)))
+MAX_FILES = int(os.getenv("MAX_FILES", "70"))
 MAX_AUTH_AGE = 24 * 60 * 60
 
 MIN_DURATION = 2
@@ -162,9 +162,11 @@ VIDEO_ENGINES = {
         "min_duration": 2,
         "max_duration": 45,
         "default_duration": 5,
+        "max_images": 50,
+        "max_audios": 10,
         "prices": {"480P": 0.068, "720P": 0.14, "1080P": 0.28},
         "modes": [
-            {"id": "r2v", "label": "Референс → Видео", "hint": "Фото + музыка + сценарий"},
+            {"id": "r2v", "label": "Референс → Видео", "hint": "До 50 фото + до 10 аудио (@Image1 / @Audio1)"},
             {"id": "t2v", "label": "Текст → Видео", "hint": "Генерация с нуля по описанию"},
             {"id": "v2v_edit", "label": "Видео → Редакт", "hint": "Пересборка исходного видео"},
             {"id": "extend", "label": "Продление видео", "hint": "Продолжение загруженного клипа"},
@@ -175,12 +177,14 @@ VIDEO_ENGINES = {
         "min_duration": 3,
         "max_duration": 15,
         "default_duration": 5,
+        "max_images": 4,
+        "max_audios": 0,
         "prices": {"480P": 0.12, "720P": 0.14, "1080P": 0.16},
         "modes": [
             {"id": "i2v", "label": "Кадр А → Б", "hint": "Стартовый и финальный кадры"},
             {"id": "t2v", "label": "Текст → Видео", "hint": "Киногенерация по тексту"},
             {"id": "v2v_edit", "label": "Видео → Видео", "hint": "Kling O1 Edit по исходному видео"},
-            {"id": "r2v", "label": "Референс → Видео", "hint": "Kling O1 с референсами @Image1"},
+            {"id": "r2v", "label": "Референс → Видео", "hint": "Kling O1 с референсами @Image1 (до 4 фото)"},
         ],
     },
     "seedance": {
@@ -188,11 +192,13 @@ VIDEO_ENGINES = {
         "min_duration": 4,
         "max_duration": 12,
         "default_duration": 5,
+        "max_images": 9,
+        "max_audios": 3,
         "prices": {"480P": 0.06, "720P": 0.10, "1080P": 0.18},
         "modes": [
             {"id": "i2v", "label": "Кадр А → Б", "hint": "Анимация от первого к последнему кадру"},
             {"id": "t2v", "label": "Текст → Видео", "hint": "Сцена с нативным звуком"},
-            {"id": "r2v", "label": "Референс → Видео", "hint": "Фото, видео и музыка (@Image1 / @Audio1)"},
+            {"id": "r2v", "label": "Референс → Видео", "hint": "До 9 фото, видео и музыка (@Image1 / @Audio1)"},
         ],
     },
 }
@@ -2741,7 +2747,7 @@ def is_allowed(user_id: int) -> bool:
 
 def main_menu_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="Открыть Lilmonako Studio 7.0", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=70")),
+        InlineKeyboardButton(text="Открыть Lilmonako Studio 8.0", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=80")),
     ]])
 
 
@@ -2800,7 +2806,7 @@ async def on_web_app_data(message: Message):
 async def setup_menu(bot: Bot) -> None:
     try:
         await bot.set_chat_menu_button(
-            menu_button=MenuButtonWebApp(text="Студия", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=70"))
+            menu_button=MenuButtonWebApp(text="Студия", web_app=WebAppInfo(url=f"{PUBLIC_URL}/?v=80"))
         )
     except Exception as exc:
         print("menu button setup failed:", exc)
@@ -2874,7 +2880,7 @@ async def lifespan(app: FastAPI):
 
 # ---------------------------------------------------------------- FastAPI
 
-app = FastAPI(title="Lilmonako Studio Pro 7.0", lifespan=lifespan)
+app = FastAPI(title="Lilmonako Studio Pro 8.0", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -2894,7 +2900,7 @@ async def health():
     gem_ok = bool(get_gemini_key())
     return {
         "ok": True,
-        "version": "7.0",
+        "version": "8.0",
         "happywan": bool(DASHSCOPE_API_KEY and WORKSPACE_ID),
         "kling": fal_ok,
         "seedance": fal_ok,
