@@ -1921,6 +1921,142 @@ async def transcribe_audio_gemini(media_path: Path, max_dur: float) -> list[dict
         tmp_mp3.unlink(missing_ok=True)
 
 
+def _probe_video_dims(path: Path) -> tuple[int, int]:
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        return (1280, 720)
+    try:
+        res = subprocess.run(
+            [ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=s=x:p=0", str(path)],
+            capture_output=True, text=True, timeout=15,
+        )
+        raw = (res.stdout or "").strip().splitlines()
+        if raw and "x" in raw[0]:
+            w_s, h_s = raw[0].split("x", 1)
+            w = max(320, min(1920, (int(w_s) // 2) * 2))
+            h = max(320, min(1920, (int(h_s) // 2) * 2))
+            return (w, h)
+    except Exception:
+        pass
+    return (1280, 720)
+
+
+def _assemble_v1_multiclip_sync(
+    clips: list[dict],  # [{ path: Path, start: float, end: float, transition: str }]
+    work_dir: Path,
+    ratio: str,
+) -> tuple[Path, float]:
+    """Normalize and stitch multi-clip V1 sequence with optional xfade cut transitions."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg не найден на сервере")
+    work_dir.mkdir(parents=True, exist_ok=True)
+
+    ratio_dims = {
+        "16:9": (1280, 720),
+        "9:16": (720, 1280),
+        "1:1": (1080, 1080),
+        "4:3": (1280, 960),
+        "3:4": (960, 1280),
+    }
+    if ratio in ratio_dims:
+        width, height = ratio_dims[ratio]
+    else:
+        width, height = _probe_video_dims(clips[0]["path"])
+
+    norm_parts: list[tuple[Path, float, str]] = []
+    for idx, cl in enumerate(clips[:12]):
+        src_p: Path = cl["path"]
+        orig_d = probe_media_duration(src_p) or 4.0
+        st = max(0.0, min(orig_d - 0.15, float(cl.get("start", 0.0))))
+        en = float(cl.get("end", 0.0) or orig_d)
+        en = max(st + 0.25, min(orig_d, en))
+        seg_d = max(0.25, en - st)
+        tr = str(cl.get("transition") or "cut").lower()
+        if tr not in ("cut", "fade", "fadeblack", "flash", "whip"):
+            tr = "cut"
+
+        out_p = work_dir / f"v1_part_{idx:02d}.mp4"
+        has_aud = _has_audio_stream(src_p)
+        vf = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},fps=24,format=yuv420p"
+        cmd = [ffmpeg, "-y", "-v", "error", "-ss", f"{st:.3f}", "-t", f"{seg_d:.3f}", "-i", str(src_p)]
+        if not has_aud:
+            cmd += ["-f", "lavfi", "-t", f"{seg_d:.3f}", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"]
+        cmd += [
+            "-vf", vf,
+            "-c:v", "libx264", "-preset", "fast", "-crf", "18",
+            "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
+            "-map", "0:v:0", "-map", "0:a:0" if has_aud else "1:a:0",
+            "-t", f"{seg_d:.3f}", "-shortest", "-movflags", "+faststart", str(out_p),
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        if res.returncode != 0 or not out_p.is_file():
+            raise RuntimeError(f"Ошибка подготовки клипа V1 #{idx + 1}: {(res.stderr or '')[:220]}")
+        real_d = probe_media_duration(out_p) or seg_d
+        norm_parts.append((out_p, real_d, tr))
+
+    assembled = work_dir / "v1_master.mp4"
+    if len(norm_parts) == 1:
+        shutil.copy2(norm_parts[0][0], assembled)
+        return assembled, norm_parts[0][1]
+
+    has_any_xfade = any(tr != "cut" for _, _, tr in norm_parts[:-1])
+    if not has_any_xfade:
+        list_txt = work_dir / "v1_concat.txt"
+        list_txt.write_text("\n".join(f"file '{p.resolve().as_posix()}'" for p, _, _ in norm_parts) + "\n", encoding="utf-8")
+        res = subprocess.run(
+            [ffmpeg, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(list_txt), "-c", "copy", "-movflags", "+faststart", str(assembled)],
+            capture_output=True, text=True, timeout=180,
+        )
+        if res.returncode != 0 or not assembled.is_file():
+            raise RuntimeError(f"Ошибка склейки V1: {(res.stderr or '')[:220]}")
+        return assembled, probe_media_duration(assembled) or sum(d for _, d, _ in norm_parts)
+
+    # Chain xfade + acrossfade across all V1 clips
+    tr_map = {
+        "cut": ("fade", 0.04),
+        "fade": ("fade", 0.36),
+        "fadeblack": ("fadeblack", 0.42),
+        "flash": ("fadewhite", 0.28),
+        "whip": ("wipeleft", 0.28),
+    }
+    cmd = [ffmpeg, "-y", "-v", "error"]
+    for p, _, _ in norm_parts:
+        cmd += ["-i", str(p)]
+
+    f_lines: list[str] = []
+    for i in range(len(norm_parts)):
+        f_lines.append(f"[{i}:v]settb=AVTB,fps=24,format=yuv420p[v{i}]")
+        f_lines.append(f"[{i}:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[a{i}]")
+
+    cur_v = "v0"
+    cur_a = "a0"
+    cur_dur = norm_parts[0][1]
+    for i in range(1, len(norm_parts)):
+        prev_tr = norm_parts[i - 1][2]
+        xf_name, want_d = tr_map.get(prev_tr, ("fade", 0.04))
+        next_d = norm_parts[i][1]
+        xf_d = max(0.04, min(want_d, cur_dur * 0.35, next_d * 0.35))
+        offset = max(0.0, cur_dur - xf_d)
+        out_v = f"xv{i}"
+        out_a = f"xa{i}"
+        f_lines.append(f"[{cur_v}][v{i}]xfade=transition={xf_name}:duration={xf_d:.3f}:offset={offset:.3f}[{out_v}]")
+        f_lines.append(f"[{cur_a}][a{i}]acrossfade=d={xf_d:.3f}:c1=tri:c2=tri[{out_a}]")
+        cur_v, cur_a = out_v, out_a
+        cur_dur = offset + next_d
+
+    cmd += [
+        "-filter_complex", ";".join(f_lines),
+        "-map", f"[{cur_v}]", "-map", f"[{cur_a}]",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(assembled),
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
+    if res.returncode != 0 or not assembled.is_file():
+        raise RuntimeError(f"Ошибка переходов V1: {(res.stderr or '')[:240]}")
+    return assembled, probe_media_duration(assembled) or cur_dur
+
+
 def _assemble_automontage_base_sync(
     sources: list[tuple[Path, str]],  # (path, 'video'|'image')
     work_dir: Path,
@@ -1989,13 +2125,13 @@ def _assemble_automontage_base_sync(
         if opt_camera:
             mv = idx % 5
             if mv == 0:
-                cam_f = f"scale={ow}:{oh}:force_original_aspect_ratio=increase,crop={ow}:{oh},crop={width}:{height}:x='(in_w-out_w)*min(1,t/{seg_d:.3f})':y='(in_h-out_h)/2'"
+                cam_f = f"scale={ow}:{oh}:force_original_aspect_ratio=increase,crop={ow}:{oh},crop={width}:{height}:x='(in_w-out_w)*min(1\\,t/{seg_d:.3f})':y='(in_h-out_h)/2'"
             elif mv == 1:
-                cam_f = f"scale={ow}:{oh}:force_original_aspect_ratio=increase,crop={ow}:{oh},crop={width}:{height}:x='(in_w-out_w)*(1-min(1,t/{seg_d:.3f}))':y='(in_h-out_h)/2'"
+                cam_f = f"scale={ow}:{oh}:force_original_aspect_ratio=increase,crop={ow}:{oh},crop={width}:{height}:x='(in_w-out_w)*(1-min(1\\,t/{seg_d:.3f}))':y='(in_h-out_h)/2'"
             elif mv == 2:
-                cam_f = f"scale={ow}:{oh}:force_original_aspect_ratio=increase,crop={ow}:{oh},crop={width}:{height}:x='(in_w-out_w)/2':y='(in_h-out_h)*(1-min(1,t/{seg_d:.3f}))'"
+                cam_f = f"scale={ow}:{oh}:force_original_aspect_ratio=increase,crop={ow}:{oh},crop={width}:{height}:x='(in_w-out_w)/2':y='(in_h-out_h)*(1-min(1\\,t/{seg_d:.3f}))'"
             elif mv == 3:
-                cam_f = f"scale={ow}:{oh}:force_original_aspect_ratio=increase,crop={ow}:{oh},crop={width}:{height}:x='(in_w-out_w)/2':y='(in_h-out_h)*min(1,t/{seg_d:.3f})'"
+                cam_f = f"scale={ow}:{oh}:force_original_aspect_ratio=increase,crop={ow}:{oh},crop={width}:{height}:x='(in_w-out_w)/2':y='(in_h-out_h)*min(1\\,t/{seg_d:.3f})'"
             else:
                 dx = max(4, (ow - width) // 2 - 4)
                 dy = max(4, (oh - height) // 2 - 4)
@@ -4066,11 +4202,13 @@ async def editor_render(
     title_tracks: str = Form("[]"),
     fx_tracks: str = Form("[]"),
     watermark_cfg: str = Form("{}"),
+    v1_clips: str = Form("[]"),
     video: UploadFile | None = File(default=None),
     audio: UploadFile | None = File(default=None),
     watermark: UploadFile | None = File(default=None),
     overlay_videos: list[UploadFile] = File(default=[]),
     extra_audios: list[UploadFile] = File(default=[]),
+    v1_extra_videos: list[UploadFile] = File(default=[]),
 ):
     uid = int(user["id"])
     new_id = os.urandom(16).hex()
@@ -4129,7 +4267,46 @@ async def editor_render(
             if cand.is_file():
                 src_path = cand
 
-        if not src_path:
+        # Save uploaded extra V1 clips (for multi-clip V1 timeline)
+        uploaded_v1_paths: list[Path] = []
+        for idx_v1, up_v1 in enumerate(v1_extra_videos[:12]):
+            if up_v1 and (up_v1.filename or up_v1.size):
+                vdata = await up_v1.read(MAX_FILE_BYTES + 1)
+                if vdata and len(vdata) <= MAX_FILE_BYTES:
+                    tmp_dir.mkdir(parents=True, exist_ok=True)
+                    vsfx = resolve_upload_suffix(up_v1, "video") or ".mp4"
+                    vp = tmp_dir / f"v1_up_{idx_v1}{vsfx}"
+                    vp.write_bytes(vdata)
+                    uploaded_v1_paths.append(vp)
+
+        v1_resolved: list[dict] = []
+        try:
+            raw_v1 = json.loads(v1_clips or "[]")
+            if isinstance(raw_v1, list):
+                for cl in raw_v1[:12]:
+                    if not isinstance(cl, dict):
+                        continue
+                    cp: Path | None = None
+                    st_type = str(cl.get("source_type") or "")
+                    if st_type == "primary" and src_path:
+                        cp = src_path
+                    elif st_type == "upload":
+                        u_idx = int(cl.get("upload_idx", -1))
+                        if 0 <= u_idx < len(uploaded_v1_paths):
+                            cp = uploaded_v1_paths[u_idx]
+                    elif cl.get("job_id"):
+                        cp = resolve_source_video(uid, str(cl["job_id"]))
+                    if cp and cp.is_file():
+                        v1_resolved.append({
+                            "path": cp,
+                            "start": max(0.0, float(cl.get("start", 0.0))),
+                            "end": max(0.0, float(cl.get("end", 0.0))),
+                            "transition": str(cl.get("transition") or "cut"),
+                        })
+        except Exception:
+            v1_resolved = []
+
+        if not src_path and not v1_resolved:
             raise HTTPException(400, "Выбери видео из галереи или загрузи MP4/MOV с компьютера")
 
         if audio and (audio.filename or audio.size):
@@ -4263,10 +4440,23 @@ async def editor_render(
             tmp_dir.mkdir(parents=True, exist_ok=True)
 
         async with get_ffmpeg_semaphore():
+            eff_src = src_path
+            eff_segments = parsed_segments or None
+            eff_trim_start = trim_start
+            eff_trim_end = trim_end
+            if v1_resolved:
+                has_multi_or_tr = len(v1_resolved) > 1 or any(c["transition"] != "cut" for c in v1_resolved) or (not eff_src)
+                if has_multi_or_tr:
+                    tmp_dir.mkdir(parents=True, exist_ok=True)
+                    eff_src, assembled_d = await asyncio.to_thread(_assemble_v1_multiclip_sync, v1_resolved, tmp_dir, ratio)
+                    eff_segments = [(0.0, assembled_d)]
+                    eff_trim_start = 0.0
+                    eff_trim_end = assembled_d
+
             final_dur = await asyncio.to_thread(
                 _render_edited_video_sync,
-                src_path, out_file,
-                trim_start, trim_end, parsed_segments or None, speed, ratio,
+                eff_src, out_file,
+                eff_trim_start, eff_trim_end, eff_segments, speed, ratio,
                 lut if lut in COLOR_LUTS else "none",
                 brightness, contrast, saturation, warmth, tint, shadows, highlights, vignette, grain,
                 video_volume, tmp_audio, audio_offset, music_delay, audio_volume, bool(audio_fade),

@@ -49,6 +49,32 @@
     send: '<svg viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>',
   };
 
+  const CINEMA_BOOST_PRESETS = {
+    off:    { label: 'Выкл',      en: '' },
+    subtle: { label: 'Мягко',     en: 'natural cinematic motion blur, smooth highlight roll-off, refined theatrical color depth' },
+    arri:   { label: 'ARRI 35mm', en: 'shot on ARRI Alexa Mini LF, wide theatrical dynamic range, delicate 35mm film grain, physically motivated reflections' },
+    kodak:  { label: '500T',      en: 'shot on Kodak Vision3 500T 35mm film, organic silver grain, rich shadow separation, subtle tungsten halation' },
+    a24:    { label: 'Клип A24',  en: 'A24 independent cinema look, expressive atmospheric lighting, tactile 35mm texture, restrained artistic color grade' },
+  };
+
+  const V1_TRANSITIONS = [
+    { id: 'cut',       short: 'CUT',  label: 'Склейка (Cut)' },
+    { id: 'fade',      short: 'FADE', label: 'Растворение (Crossfade)' },
+    { id: 'fadeblack', short: 'BLK',  label: 'Через чёрный (Fade Black)' },
+    { id: 'flash',     short: 'FLSH', label: 'Вспышка (White Flash)' },
+    { id: 'whip',      short: 'WHIP', label: 'Смаз / Сдвиг (Whip)' },
+  ];
+
+  const CELEBRITY_SAFE_MAP = [
+    { re: /\b(kanye\s+west|ye\s+west)\b|канье\s+вест[а-я]*/gi, name: 'Kanye West', safe: 'a charismatic avant-garde hip-hop artist in oversized dark leather and sunglasses' },
+    { re: /\b(elon\s+musk)\b|илон[а-я]*\s+маск[а-я]*/gi, name: 'Elon Musk', safe: 'a visionary tech billionaire in a minimalist black jacket' },
+    { re: /\b(donald\s+trump|trump)\b|трамп[а-я]*/gi, name: 'Trump', safe: 'an older high-profile politician in a tailored navy suit' },
+    { re: /\b(travis\s+scott)\b|трэвис[а-я]*\s+скотт[а-я]*/gi, name: 'Travis Scott', safe: 'an energetic streetwear music performer with braided hair' },
+    { re: /\b(playboi\s+carti)\b|плейбой\s+карти/gi, name: 'Playboi Carti', safe: 'an avant-garde gothic streetwear vocalist in black leather' },
+    { re: /\b(a\$ap\s+rocky|asap\s+rocky)\b/gi, name: 'A$AP Rocky', safe: 'a stylish high-fashion hip-hop artist in tailored streetwear' },
+    { re: /\b(drake|taylor\s+swift|kendrick\s+lamar|billie\s+eilish|rihanna|beyonc[eé]|eminem|snoop\s+dogg|keanu\s+reeves|messi|ronaldo|putin)\b/gi, name: null, safe: 'a striking iconic performer with unmistakable stage presence' },
+  ];
+
   const DEFAULT_ENGINES = {
     happywan: {
       name: 'HappyWan Prime',
@@ -217,6 +243,7 @@
     cameraCues: [],
     cameraLens: '',
     cameraPace: 'cinematic',
+    cinemaBoost: 'off',
     sceneLook: { light: null, lens: null, stock: null, comp: null },
     lookbookCat: 'light',
     lookbookQuery: '',
@@ -253,9 +280,10 @@
     edJobId: null,
     edVideoFile: null,
     edVideoUrl: '',
+    edActiveSrcUrl: '',
     edSourceLabel: 'Не выбрано',
     edDuration: 0,
-    edSegments: [],           // [{ id, start, end }]
+    edSegments: [],           // [{ id, start, end, sourceType, jobId, url, title, origDur, transition, thumbs, peaks }]
     edSelectedSegId: null,
     edThumbs: [],
     edV1Peaks: [],
@@ -537,6 +565,7 @@
       sub.textContent = 'Авто · Кино';
     }
     renderShotRecipeBar();
+    updateCinemaBoostBadge();
   }
 
   function haptic(kind = 'light') {
@@ -761,6 +790,7 @@
     if (mode === 'montage') {
       if (!state.sfxLoaded && state.authed) loadSfxLibrary();
       if (!state.lutsLoaded && state.authed) loadUserLuts();
+      renderV1GalleryStrip();
       renderOverlayGalleryStrip();
       renderMontageQuickPicks();
       renderNleTimeline();
@@ -1224,15 +1254,165 @@
     }
     const parts = state.cameraCues.map((c, idx) => {
       const span = `(${c.start}s-${c.end}s)`;
-      if (idx === 0) return `Start ${span} with a ${CAM_PROMPTS_EN[c.move]}`;
+      const noteTxt = c.note ? ` [${c.note}]` : '';
+      if (idx === 0) return `Start ${span} with a ${CAM_PROMPTS_EN[c.move]}${noteTxt}`;
       const tr = CAM_TRANSITIONS.find((x) => x.id === c.transition) || CAM_TRANSITIONS[0];
-      return `${tr.en} ${span} a ${CAM_PROMPTS_EN[c.move]}`;
+      return `${tr.en} ${span} a ${CAM_PROMPTS_EN[c.move]}${noteTxt}`;
     });
     return `Cinematography & camera choreography: ${prefix}${parts.join('; ')}. Maintain coherent subject identity and visual continuity.`;
   }
 
+  function updateCinemaBoostBadge() {
+    const badge = $('cinemaBoostBadge');
+    if (!badge) return;
+    const parts = [];
+    if (state.cinemaBoost && state.cinemaBoost !== 'off') {
+      parts.push((CINEMA_BOOST_PRESETS[state.cinemaBoost] || {}).label || state.cinemaBoost);
+    }
+    const lookCnt = ['light', 'lens', 'stock', 'comp'].filter((k) => Boolean(state.sceneLook[k])).length;
+    if (lookCnt) parts.push(`${lookCnt} стиль`);
+    if (state.cameraCues.length) parts.push(`${state.cameraCues.length} мом.`);
+    badge.textContent = parts.length ? parts.join(' · ') : 'Выкл';
+    badge.style.color = parts.length ? '#f5f5f7' : 'var(--text-3)';
+  }
+
+  function renderQuickCues() {
+    const wrap = $('qcChips');
+    const clr = $('quickCueClearBtn');
+    if (clr) clr.style.display = state.cameraCues.length ? '' : 'none';
+    if (!wrap) return;
+    if (!state.cameraCues.length) {
+      wrap.innerHTML = '';
+      updateCinemaBoostBadge();
+      return;
+    }
+    wrap.innerHTML = state.cameraCues.map((c, idx) => `
+      <span class="qc-chip">
+        <b>${c.start}–${c.end}с</b>
+        ${esc(CAM_LABELS[c.move] || c.move)}
+        ${c.note ? `<span>· ${esc(c.note)}</span>` : ''}
+        <button type="button" data-qcrm="${idx}" title="Убрать">×</button>
+      </span>
+    `).join('');
+    wrap.querySelectorAll('[data-qcrm]').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.cameraCues.splice(parseInt(b.dataset.qcrm, 10), 1);
+        renderCameraCues();
+      });
+    });
+    updateCinemaBoostBadge();
+  }
+
+  function addQuickTimedCue() {
+    if (state.cameraCues.length >= 4) { toast('Максимум 4 момента на один ролик'); return; }
+    const dur = Math.max(2, parseInt($('duration').value, 10) || 5);
+    const tIn = $('qcTimeIn');
+    const move = ($('qcMoveSel') && $('qcMoveSel').value) || 'dolly_in';
+    const note = ($('qcNoteIn') ? $('qcNoteIn').value : '').trim().slice(0, 80);
+    const start = Math.round(Math.max(0, Math.min(dur - 0.5, parseFloat(tIn ? tIn.value : '0') || 0)) * 2) / 2;
+    state.cameraCues.push({ move, start, end: dur, transition: 'smooth', note });
+    state.cameraCues.sort((a, b) => a.start - b.start);
+    for (let i = 0; i < state.cameraCues.length; i++) {
+      const nextSt = i + 1 < state.cameraCues.length ? state.cameraCues[i + 1].start : dur;
+      state.cameraCues[i].end = Math.max(state.cameraCues[i].start + 0.5, Math.min(dur, nextSt));
+    }
+    if ($('qcNoteIn')) $('qcNoteIn').value = '';
+    if (tIn) tIn.value = String(Math.min(dur - 0.5, Math.round((start + Math.max(1.5, dur / 3)) * 2) / 2));
+    renderCameraCues();
+    haptic('light');
+    toast(`Момент добавлен: ${start}с · ${CAM_LABELS[move] || move}`);
+  }
+
+  // Quiet Smart Prompt Check (shows ONLY when ratio/duration mismatch, celebrity face-block risk, or unused @Image1)
+  function renderPromptAssist() {
+    const bar = $('promptAssistBar');
+    if (!bar) return;
+    const text = ($('videoPrompt') ? $('videoPrompt').value : '').trim();
+    if (!text) {
+      bar.classList.remove('show');
+      bar.innerHTML = '';
+      return;
+    }
+
+    const chips = [];
+    // 1. Detect Ratio & Duration mismatch vs studio controls
+    const cfg = curEngineCfg();
+    const rMatch = text.match(/\b(16:9|9:16|1:1|3:4|4:3|21:9)\b/);
+    const wantRatio = rMatch ? rMatch[1] : null;
+    const dMatch = text.match(/(?:duration|длительность)?\s*[:=]?\s*(?:\d{1,2}\s*[–-]\s*)?(\d{1,2})\s*(?:seconds?|secs?|sec|секунд[ы]?|сек\b)/i);
+    let wantDur = dMatch ? parseInt(dMatch[1], 10) : null;
+    if (wantDur !== null) wantDur = Math.max(cfg.min_duration, Math.min(cfg.max_duration, wantDur));
+    const curDur = parseInt($('duration').value, 10) || cfg.default_duration;
+    const ratioDiff = wantRatio && wantRatio !== state.videoRatio;
+    const durDiff = wantDur !== null && Math.abs(wantDur - curDur) >= 2;
+    if (ratioDiff || durDiff) {
+      const lblParts = [];
+      if (ratioDiff) lblParts.push(wantRatio);
+      if (durDiff) lblParts.push(`${wantDur}с`);
+      chips.push(`<button type="button" class="pa-chip" data-pa="sync" data-pr="${esc(wantRatio || '')}" data-pd="${wantDur || ''}">Подогнать под текст: ${lblParts.join(' · ')}</button>`);
+    }
+
+    // 2. Detect public-figure / celebrity name (prevents FaceDetectionSuspect paid error!)
+    for (let i = 0; i < CELEBRITY_SAFE_MAP.length; i++) {
+      const rule = CELEBRITY_SAFE_MAP[i];
+      rule.re.lastIndex = 0;
+      const m = rule.re.exec(text);
+      if (m) {
+        const foundName = rule.name || m[0];
+        chips.push(`<button type="button" class="pa-chip warn" data-pa="safe-celeb" data-cidx="${i}" title="Нейросеть часто блокирует имена реальных людей (FaceDetectionSuspect). Клик — безопасно заменить">Риск блока лиц (${esc(foundName)}) · Заменить</button>`);
+        break;
+      }
+    }
+
+    // 3. Detect uploaded @Image1 not mentioned in prompt (in r2v mode)
+    if (state.genMode === 'r2v' && state.videoPhotos.length > 0 && !/@image1\b/i.test(text)) {
+      chips.push(`<button type="button" class="pa-chip" data-pa="add-img1">+ Упомянуть @Image1</button>`);
+    }
+
+    if (!chips.length) {
+      bar.classList.remove('show');
+      bar.innerHTML = '';
+      return;
+    }
+
+    bar.innerHTML = chips.join('');
+    bar.classList.add('show');
+    bar.querySelectorAll('[data-pa]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const act = btn.dataset.pa;
+        if (act === 'sync') {
+          if (btn.dataset.pr) {
+            state.videoRatio = btn.dataset.pr;
+            qsa('#videoRatioPills .ratio-btn').forEach((b) => b.classList.toggle('active', b.dataset.vratio === state.videoRatio));
+          }
+          if (btn.dataset.pd) {
+            const d = parseInt(btn.dataset.pd, 10);
+            if (d) { $('duration').value = d; $('durVal').textContent = d; clampCameraCues(d); updateVideoPrice(); }
+          }
+          haptic('success');
+          toast('Параметры студии синхронизированы с текстом');
+          renderPromptAssist();
+        } else if (act === 'safe-celeb') {
+          const rule = CELEBRITY_SAFE_MAP[parseInt(btn.dataset.cidx, 10)];
+          if (rule) {
+            const ta = $('videoPrompt');
+            ta.value = ta.value.replace(rule.re, rule.safe);
+            $('videoPromptCount').textContent = ta.value.length;
+            haptic('success');
+            toast('Имя заменено на безопасное кино-описание');
+            renderPromptAssist();
+          }
+        } else if (act === 'add-img1') {
+          insertTokenAtPromptCursor($('videoPrompt'), '@Image1');
+          renderPromptAssist();
+        }
+      });
+    });
+  }
+
   function renderCameraCues() {
     updateCameraTriggerSummary();
+    renderQuickCues();
     const dur = Math.max(2, parseInt($('duration').value, 10) || 5);
     const activeMoves = new Set(state.cameraCues.map((c) => c.move));
     qsa('#cameraGrid .cam-card').forEach((c) => c.classList.toggle('active', activeMoves.has(c.dataset.cam)));
@@ -1331,6 +1511,24 @@
   }
 
   // ---------------- Media Slots, Audio Waveforms & Beat Detection ----------------
+
+  // Cleanly append modifier text at the END on a new line, NEVER breaking words mid-cursor, and skip duplicates!
+  function appendSnippetCleanly(ta, snippet) {
+    if (!ta || !snippet) return false;
+    const clean = String(snippet).trim();
+    if (!clean) return false;
+    const cur = (ta.value || '').trim();
+    if (cur.toLowerCase().includes(clean.slice(0, Math.min(28, clean.length)).toLowerCase())) {
+      return false;
+    }
+    ta.value = cur ? `${cur}\n${clean}` : clean;
+    if (ta.id === 'videoPrompt') $('videoPromptCount').textContent = ta.value.length;
+    if (ta.id === 'nanoPrompt') $('nanoPromptCount').textContent = ta.value.length;
+    ta.focus();
+    const pos = ta.value.length;
+    try { ta.setSelectionRange(pos, pos); } catch (_) {}
+    return true;
+  }
 
   function insertTokenAtPromptCursor(ta, token, replaceFrom = null) {
     if (!ta || !token) return;
@@ -1589,15 +1787,13 @@
     const addBtn = $('dnaAddPromptBtn');
     if (addBtn) {
       addBtn.addEventListener('click', () => {
-        const snippet = `color palette: ${state.colorDna.join(', ')}`;
+        const snippet = `Color palette: ${state.colorDna.join(', ')}.`;
         const ta = state.mode === 'image' ? $('nanoPrompt') : $('videoPrompt');
-        if (ta && !ta.value.includes(state.colorDna[0])) {
-          insertTokenAtPromptCursor(ta, snippet);
-        }
+        const added = appendSnippetCleanly(ta, snippet);
         state.colorDnaPinned = true;
         renderColorDnaBar();
         haptic('light');
-        toast(`Палитра Color DNA добавлена: ${state.colorDna.slice(0, 3).join(' ')}…`);
+        toast(added ? `Палитра Color DNA добавлена в конец промпта` : 'Палитра Color DNA уже есть в промпте');
       });
     }
   }
@@ -1703,11 +1899,25 @@
       }
     }
 
-    // 2. Shot Recipe Lookbook Modifiers (Свет / Оптика / Плёнка / Композиция)
+    // 1.5 Optional 1-click Cinema Boost (only when explicitly enabled by user)
+    if (state.cinemaBoost && state.cinemaBoost !== 'off') {
+      const cb = CINEMA_BOOST_PRESETS[state.cinemaBoost];
+      if (cb && cb.en && !low.includes(cb.en.slice(0, 22).toLowerCase())) {
+        extras.push(cb.en);
+      }
+    }
+
+    // 2. Shot Recipe Lookbook Modifiers (smart skip when user already pasted a detailed prompt mentioning the same category!)
     const sl = state.sceneLook;
+    const catAlreadySpecified = {
+      lens: /\b(16mm|21mm|24mm|35mm|50mm|75mm|85mm|100mm|macro|snorricam|anamorphic)\b/i.test(low),
+      stock: /\b(kodak|cinestill|vision3|2383|500t|800t|16mm|bleach bypass|double-x|b&w|black and white)\b/i.test(low),
+      light: /\b(chiaroscuro|low-key|neon noir|golden hour|sodium|overcast|top-down|headlights|direct flash|lighting progression)\b/i.test(low),
+      comp: /\b(extreme wide|two-shot|close-up|low-angle|dutch angle)\b/i.test(low),
+    };
     ['comp', 'lens', 'light', 'stock'].forEach((cat) => {
       const item = findLookItem(cat, sl[cat]);
-      if (item && item.prompt && !low.includes(item.prompt.slice(0, 26).toLowerCase())) {
+      if (item && item.prompt && !catAlreadySpecified[cat] && !low.includes(item.prompt.slice(0, 26).toLowerCase())) {
         extras.push(item.prompt);
       }
     });
@@ -1832,6 +2042,7 @@
       }
     }
     renderShotRecipeBar();
+    updateCinemaBoostBadge();
   }
 
   function addPhotoFiles(listKey, files, maxCount = null) {
@@ -2598,6 +2809,105 @@
 
   // ---------------- Multi-Layer Video Overlays (Track V2) ----------------
 
+  function renderV1GalleryStrip() {
+    const strip = $('edV1GalleryStrip');
+    if (!strip) return;
+    const doneVids = state.tasks.filter((t) => t.status === 'done' && t.video_url);
+    if (!doneVids.length) {
+      strip.innerHTML = '<span style="font-size:11px;color:var(--text-3)">Выбери видео из галереи или загрузи с ПК</span>';
+      return;
+    }
+    strip.innerHTML = doneVids.slice(0, 12).map((j) => `
+      <button type="button" class="v2-pick-btn" data-v1job="${esc(j.id)}" title="Добавить клип подряд на дорожку V1">
+        ${ICO.plus}
+        <span>${esc((j.prompt || 'Видео').slice(0, 22))}</span>
+      </button>
+    `).join('');
+    strip.querySelectorAll('[data-v1job]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const job = state.tasks.find((t) => t.id === b.dataset.v1job);
+        if (job) appendV1ClipFromJob(job);
+      });
+    });
+  }
+
+  async function extractClipThumbsForSeg(seg) {
+    if (!seg || !seg.url || !seg.origDur) return;
+    extractAudioPeaksFromUrl(seg.url, 64).then((pks) => {
+      if (pks && pks.length) { seg.peaks = pks; renderNleTimeline(); }
+    });
+    try {
+      const v = document.createElement('video');
+      v.muted = true; v.playsInline = true; v.crossOrigin = 'anonymous'; v.src = seg.url;
+      await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = rej; setTimeout(res, 2500); });
+      const canvas = document.createElement('canvas');
+      canvas.width = 128; canvas.height = 72;
+      const ctx = canvas.getContext('2d');
+      const thumbs = [];
+      const dur = seg.origDur;
+      for (let i = 0; i < 6; i++) {
+        v.currentTime = Math.min(Math.max(0.05, dur - 0.08), (dur * (i + 0.5)) / 6);
+        await new Promise((res) => { v.onseeked = res; setTimeout(res, 400); });
+        ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+        thumbs.push(canvas.toDataURL('image/jpeg', 0.6));
+      }
+      seg.thumbs = thumbs;
+      renderNleTimeline();
+    } catch (_) {}
+  }
+
+  async function appendV1ClipFromJob(job) {
+    if (!job || !job.video_url) return;
+    if (!state.edSegments.length) { openInEditor(job); return; }
+    if (state.edSegments.length >= 12) { toast('Максимум 12 клипов на дорожке V1'); return; }
+    const bestUp = (job.upscales || []).find((u) => u.status === 'done' && u.video_url);
+    const url = bestUp ? bestUp.video_url : job.video_url;
+    const dur = await probeVideoUrlDuration(url);
+    const id = uidStr('seg');
+    const seg = {
+      id, start: 0, end: Math.round(dur * 20) / 20, origDur: Math.round(dur * 20) / 20,
+      sourceType: 'job', jobId: job.id, url, title: (job.prompt || 'Видео').slice(0, 26),
+      transition: 'cut', thumbs: [], peaks: [],
+    };
+    mediaRegistry.set(id, { url, file: null });
+    state.edSegments.push(seg);
+    state.edSelectedSegId = id;
+    selectEdItem(null, null);
+    pushEdHistory();
+    renderNleTimeline();
+    renderClipInspector();
+    extractClipThumbsForSeg(seg);
+    haptic('light');
+    toast(`Клип «${seg.title}» добавлен в конец V1`);
+  }
+
+  async function appendV1ClipFromFile(file) {
+    if (!file) return;
+    if (!state.edSegments.length) {
+      loadEditorVideoSource({ url: URL.createObjectURL(file), label: file.name, jobId: null, file });
+      return;
+    }
+    if (state.edSegments.length >= 12) { toast('Максимум 12 клипов на дорожке V1'); return; }
+    const url = URL.createObjectURL(file);
+    const dur = await probeVideoUrlDuration(url);
+    const id = uidStr('seg');
+    const seg = {
+      id, start: 0, end: Math.round(dur * 20) / 20, origDur: Math.round(dur * 20) / 20,
+      sourceType: 'upload', jobId: '', url, title: file.name.slice(0, 26),
+      transition: 'cut', thumbs: [], peaks: [],
+    };
+    mediaRegistry.set(id, { url, file });
+    state.edSegments.push(seg);
+    state.edSelectedSegId = id;
+    selectEdItem(null, null);
+    pushEdHistory();
+    renderNleTimeline();
+    renderClipInspector();
+    extractClipThumbsForSeg(seg);
+    haptic('light');
+    toast(`Клип «${seg.title}» добавлен в конец V1`);
+  }
+
   function renderOverlayGalleryStrip() {
     const strip = $('edOverlayGalleryStrip');
     if (!strip) return;
@@ -2783,7 +3093,9 @@
         if (beats.length) {
           state.edBeats = beats;
           if ($('edSnapBeatBtn')) $('edSnapBeatBtn').style.display = '';
-          $('edBeatSummary').textContent = `Найдено битов: ${beats.length} · включи «Бит» на панели для привязки`;
+          if ($('edBeatPrevBtn')) $('edBeatPrevBtn').style.display = '';
+          if ($('edBeatNextBtn')) $('edBeatNextBtn').style.display = '';
+          $('edBeatSummary').textContent = `Найдено битов: ${beats.length} · жми ‹ Бит / Бит › или включи «Бит»`;
         }
         renderNleTimeline();
       });
@@ -2806,52 +3118,99 @@
     return Math.max(0.1, raw / state.edSpeed);
   }
 
+  function jumpToBeat(dir) {
+    if (!state.edBeats.length) return;
+    const cur = state.edPlayheadTl;
+    const total = getTotalTimelineDur();
+    let target = null;
+    if (dir > 0) {
+      target = state.edBeats.find((b) => b > cur + 0.06 && b <= total);
+    } else {
+      for (let i = state.edBeats.length - 1; i >= 0; i--) {
+        if (state.edBeats[i] < cur - 0.06) { target = state.edBeats[i]; break; }
+      }
+    }
+    if (target === null || target === undefined) {
+      toast(dir > 0 ? 'Это последний бит в ролике' : 'Это первый бит в ролике');
+      return;
+    }
+    if (state.edPlaying) stopEditorPlayback();
+    seekTimeline(target);
+    haptic('selection');
+  }
+
+  function ensurePreviewSrcForSeg(seg, seekToSec) {
+    const edVid = $('edPreviewVideo');
+    if (!edVid || !seg) return;
+    const targetUrl = seg.url || state.edVideoUrl;
+    if (!targetUrl) return;
+    const absTarget = new URL(targetUrl, window.location.origin).href;
+    if (state.edActiveSrcUrl !== absTarget) {
+      state.edActiveSrcUrl = absTarget;
+      edVid.src = targetUrl;
+      edVid.load();
+      edVid.addEventListener('loadedmetadata', () => {
+        try { edVid.currentTime = seekToSec; } catch (_) {}
+        edVid.playbackRate = state.edSpeed;
+        if (state.edPlaying) edVid.play().catch(() => {});
+      }, { once: true });
+    } else if (isFinite(seekToSec)) {
+      try { edVid.currentTime = seekToSec; } catch (_) {}
+    }
+  }
+
   function timelineToSource(tlSec) {
-    if (!state.edSegments.length) return { segIdx: 0, srcTime: Math.max(0, tlSec * state.edSpeed) };
+    if (!state.edSegments.length) return { segIdx: 0, seg: null, srcTime: Math.max(0, tlSec * state.edSpeed) };
     let acc = 0;
     for (let i = 0; i < state.edSegments.length; i++) {
       const s = state.edSegments[i];
       const segTl = (s.end - s.start) / state.edSpeed;
       if (tlSec <= acc + segTl || i === state.edSegments.length - 1) {
         const local = Math.max(0, Math.min(segTl, tlSec - acc));
-        return { segIdx: i, srcTime: s.start + local * state.edSpeed };
+        return { segIdx: i, seg: s, srcTime: s.start + local * state.edSpeed };
       }
       acc += segTl;
     }
     const last = state.edSegments[state.edSegments.length - 1];
-    return { segIdx: state.edSegments.length - 1, srcTime: last.end };
+    return { segIdx: state.edSegments.length - 1, seg: last, srcTime: last.end };
   }
 
-  function sourceToTimeline(srcSec) {
+  function sourceToTimeline(srcSec, hintSegIdx = -1) {
     if (!state.edSegments.length) return Math.max(0, srcSec / state.edSpeed);
     let acc = 0;
     for (let i = 0; i < state.edSegments.length; i++) {
       const s = state.edSegments[i];
-      if (srcSec >= s.start - 0.03 && srcSec <= s.end + 0.03) return acc + Math.max(0, srcSec - s.start) / state.edSpeed;
+      const matchHint = hintSegIdx >= 0 ? (i === hintSegIdx) : (srcSec >= s.start - 0.03 && srcSec <= s.end + 0.03);
+      if (matchHint) return acc + Math.max(0, Math.min(s.end - s.start, srcSec - s.start)) / state.edSpeed;
       acc += (s.end - s.start) / state.edSpeed;
     }
     return state.edPlayheadTl;
   }
 
   let _edRafId = 0;
+  let _edPlayingSegIdx = 0;
   let _pendingSeekTime = null;
+  let _pendingSeekSeg = null;
   let _seekRafId = 0;
 
   function seekTimeline(tlSec) {
     const total = getTotalTimelineDur();
     const clamped = Math.max(0, Math.min(total, snapToBeatIfEnabled(tlSec)));
     state.edPlayheadTl = clamped;
-    const { srcTime } = timelineToSource(clamped);
+    const { segIdx, seg, srcTime } = timelineToSource(clamped);
+    _edPlayingSegIdx = segIdx;
     updatePlayheadVisual();
     syncAllMonitorOverlays(clamped);
-    if (state.edVideoUrl && isFinite(srcTime)) {
+    if ((seg && seg.url) || state.edVideoUrl) {
       _pendingSeekTime = srcTime;
+      _pendingSeekSeg = seg;
       if (!_seekRafId) {
         _seekRafId = requestAnimationFrame(() => {
           _seekRafId = 0;
           if (_pendingSeekTime !== null) {
-            try { $('edPreviewVideo').currentTime = _pendingSeekTime; } catch (_) {}
+            ensurePreviewSrcForSeg(_pendingSeekSeg || { url: state.edVideoUrl }, _pendingSeekTime);
             _pendingSeekTime = null;
+            _pendingSeekSeg = null;
           }
         });
       }
@@ -2865,21 +3224,24 @@
       if (!state.edPlaying) return;
       _edRafId = requestAnimationFrame(step);
       if (!state.edSegments.length) return;
+      if (_edPlayingSegIdx < 0 || _edPlayingSegIdx >= state.edSegments.length) _edPlayingSegIdx = 0;
+      const seg = state.edSegments[_edPlayingSegIdx];
       const curSrc = edVid.currentTime;
-      let segIdx = state.edSegments.findIndex((s) => curSrc >= s.start - 0.08 && curSrc <= s.end + 0.08);
-      if (segIdx < 0) segIdx = 0;
-      const seg = state.edSegments[segIdx];
-      if (curSrc >= seg.end - 0.04) {
-        if (segIdx + 1 < state.edSegments.length) {
-          edVid.currentTime = state.edSegments[segIdx + 1].start;
+      if (curSrc >= seg.end - 0.04 || edVid.ended) {
+        if (_edPlayingSegIdx + 1 < state.edSegments.length) {
+          _edPlayingSegIdx += 1;
+          const nextSeg = state.edSegments[_edPlayingSegIdx];
+          ensurePreviewSrcForSeg(nextSeg, nextSeg.start);
         } else {
-          edVid.currentTime = state.edSegments[0].start;
+          _edPlayingSegIdx = 0;
+          const firstSeg = state.edSegments[0];
+          ensurePreviewSrcForSeg(firstSeg, firstSeg.start);
           state.edLastTl = -0.05;
           state.edActiveAudioPlayers.forEach((a) => { try { a.pause(); } catch (_) {} });
           state.edActiveAudioPlayers.clear();
         }
       }
-      const newTl = sourceToTimeline(edVid.currentTime);
+      const newTl = sourceToTimeline(edVid.currentTime, _edPlayingSegIdx);
       if (newTl >= state.edLastTl) tickEditorAudioSync(state.edLastTl, newTl);
       state.edLastTl = newTl;
       state.edPlayheadTl = newTl;
@@ -3369,42 +3731,74 @@
       });
     }
 
-    // 4. Track V1 (CapCut Exact Teal Header + Flush Filmstrip + Integrated Bottom Audio Waveform!)
+    // 4. Track V1 (CapCut Exact Teal Header + Multi-Clip Filmstrip + Clickable Cut Transitions!)
     if (!state.edSegments.length) {
       vTrack.innerHTML = '<div class="nle-lane-hint">Загрузи видео, чтобы появилась плёнка кадров V1</div>';
     } else {
       let acc = 0;
-      const v1WaveHtml = buildCapCutWaveSvg(state.edV1Peaks, state.edSourceLabel || 'v1', true);
-      const baseTitle = (state.edSourceLabel || 'clip.mp4').slice(0, 26);
-      vTrack.innerHTML = state.edSegments.map((seg, idx) => {
+      const baseWaveHtml = buildCapCutWaveSvg(state.edV1Peaks, state.edSourceLabel || 'v1', true);
+      const baseTitle = (state.edSourceLabel || 'clip.mp4').slice(0, 24);
+      let v1Html = '';
+      const junctionButtons = [];
+      state.edSegments.forEach((seg, idx) => {
         const segTl = (seg.end - seg.start) / state.edSpeed;
         const leftPct = (acc / total) * 100;
         const widthPct = Math.max(4, (segTl / total) * 100);
         acc += segTl;
         const sel = seg.id === state.edSelectedSegId ? ' selected' : '';
-        const stripImgs = state.edThumbs.length ? state.edThumbs.map((u) => `<img src="${u}" alt="">`).join('') : '';
-        const segTitle = state.edSegments.length > 1 ? `${baseTitle} #${idx + 1}` : baseTitle;
-        return `
+        const segThumbs = (seg.thumbs && seg.thumbs.length) ? seg.thumbs : state.edThumbs;
+        const stripImgs = segThumbs.length ? segThumbs.map((u) => `<img src="${u}" alt="">`).join('') : '';
+        const segWave = (seg.peaks && seg.peaks.length) ? buildCapCutWaveSvg(seg.peaks, seg.title || seg.id, true) : baseWaveHtml;
+        const segTitle = seg.title ? seg.title : (state.edSegments.length > 1 ? `${baseTitle} #${idx + 1}` : baseTitle);
+        v1Html += `
           <div class="nle-vclip${sel}" data-segid="${esc(seg.id)}" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%">
             <div class="nle-vclip-head"><b>${esc(segTitle)}</b><span>${fmtSmpteDur(segTl)}</span></div>
             <div class="nle-filmstrip">${stripImgs}</div>
-            <div class="nle-vclip-wave">${v1WaveHtml}</div>
+            <div class="nle-vclip-wave">${segWave}</div>
             <div class="clip-handle left" data-edge="left"></div>
             <div class="clip-handle right" data-edge="right"></div>
           </div>`;
-      }).join('');
+        if (idx < state.edSegments.length - 1) {
+          const jPct = Math.min(98, (acc / total) * 100);
+          const trObj = V1_TRANSITIONS.find((t) => t.id === (seg.transition || 'cut')) || V1_TRANSITIONS[0];
+          const actCls = trObj.id !== 'cut' ? ' active-tr' : '';
+          junctionButtons.push(`<button type="button" class="v1-tr-btn${actCls}" data-trseg="${esc(seg.id)}" style="left:${jPct.toFixed(2)}%" title="Переход после клипа: ${esc(trObj.label)} (клик — переключить)">${esc(trObj.short.slice(0, 2))}</button>`);
+        }
+      });
+      vTrack.innerHTML = v1Html + junctionButtons.join('');
+
+      vTrack.querySelectorAll('.v1-tr-btn').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const seg = state.edSegments.find((s) => s.id === btn.dataset.trseg);
+          if (!seg) return;
+          const curI = V1_TRANSITIONS.findIndex((t) => t.id === (seg.transition || 'cut'));
+          const next = V1_TRANSITIONS[(curI + 1) % V1_TRANSITIONS.length];
+          seg.transition = next.id;
+          state.edSelectedSegId = seg.id;
+          selectEdItem(null, null);
+          pushEdHistory();
+          renderNleTimeline();
+          renderClipInspector();
+          haptic('selection');
+          toast(`Переход на стыке: ${next.label}`);
+        });
+      });
 
       vTrack.querySelectorAll('.nle-vclip').forEach((el) => {
         const segId = el.dataset.segid;
         el.addEventListener('pointerdown', (e) => {
           const handle = e.target.closest('.clip-handle');
           state.edSelectedSegId = segId;
+          selectEdItem(null, null);
           vTrack.querySelectorAll('.nle-vclip').forEach((c) => c.classList.toggle('selected', c.dataset.segid === segId));
+          renderClipInspector();
           if (!handle) return;
           e.stopPropagation();
           const edge = handle.dataset.edge;
           const seg = state.edSegments.find((s) => s.id === segId);
           if (!seg) return;
+          const maxDur = seg.origDur || state.edDuration || 5;
           const startX = e.clientX;
           const origStart = seg.start;
           const origEnd = seg.end;
@@ -3412,8 +3806,8 @@
           handle.setPointerCapture(e.pointerId);
           const onMove = (ev) => {
             const dxSec = ((ev.clientX - startX) / laneW) * total * state.edSpeed;
-            if (edge === 'left') { seg.start = Math.round(Math.max(0, Math.min(origEnd - 0.3, origStart + dxSec)) * 20) / 20; $('edPreviewVideo').currentTime = seg.start; }
-            else { seg.end = Math.round(Math.max(origStart + 0.3, Math.min(state.edDuration, origEnd + dxSec)) * 20) / 20; $('edPreviewVideo').currentTime = seg.end; }
+            if (edge === 'left') { seg.start = Math.round(Math.max(0, Math.min(origEnd - 0.3, origStart + dxSec)) * 20) / 20; ensurePreviewSrcForSeg(seg, seg.start); }
+            else { seg.end = Math.round(Math.max(origStart + 0.3, Math.min(maxDur, origEnd + dxSec)) * 20) / 20; ensurePreviewSrcForSeg(seg, seg.end); }
             renderNleTimeline();
           };
           const onUp = () => {
@@ -3709,6 +4103,35 @@
       return;
     }
 
+    // V1 Multi-Clip Reorder & Cut Transition Inspector (when 2+ clips exist on V1)
+    const v1Idx = state.edSegments.findIndex((s) => s.id === state.edSelectedSegId);
+    if (v1Idx >= 0 && state.edSegments.length > 1) {
+      const seg = state.edSegments[v1Idx];
+      bar.classList.add('show');
+      const trOpts = V1_TRANSITIONS.map((t) => `<option value="${esc(t.id)}"${t.id === (seg.transition || 'cut') ? ' selected' : ''}>${esc(t.label)}</option>`).join('');
+      bar.innerHTML = `
+        <strong>V1 #${v1Idx + 1}: ${esc((seg.title || state.edSourceLabel || 'Клип').slice(0, 20))}</strong>
+        <span class="hint-pill">${(seg.end - seg.start).toFixed(1)}с</span>
+        ${v1Idx < state.edSegments.length - 1 ? `<label style="display:inline-flex;align-items:center;gap:5px">Переход <select id="v1TrSel" style="width:auto;padding:4px 7px;font-size:11px">${trOpts}</select></label>` : ''}
+        <button type="button" class="btn-xs" id="v1MoveLeft" ${v1Idx === 0 ? 'disabled' : ''}>← Левее</button>
+        <button type="button" class="btn-xs" id="v1MoveRight" ${v1Idx === state.edSegments.length - 1 ? 'disabled' : ''}>Правее →</button>
+        <button type="button" class="btn-xs danger" id="v1DelBtn" style="margin-left:auto">Удалить клип</button>
+      `;
+      if ($('v1TrSel')) $('v1TrSel').addEventListener('change', (e) => { seg.transition = e.target.value; pushEdHistory(); renderNleTimeline(); });
+      if ($('v1MoveLeft')) $('v1MoveLeft').addEventListener('click', () => {
+        if (v1Idx <= 0) return;
+        const tmp = state.edSegments[v1Idx - 1]; state.edSegments[v1Idx - 1] = seg; state.edSegments[v1Idx] = tmp;
+        pushEdHistory(); renderNleTimeline(); renderClipInspector();
+      });
+      if ($('v1MoveRight')) $('v1MoveRight').addEventListener('click', () => {
+        if (v1Idx >= state.edSegments.length - 1) return;
+        const tmp = state.edSegments[v1Idx + 1]; state.edSegments[v1Idx + 1] = seg; state.edSegments[v1Idx] = tmp;
+        pushEdHistory(); renderNleTimeline(); renderClipInspector();
+      });
+      if ($('v1DelBtn')) $('v1DelBtn').addEventListener('click', deleteSelectedSegment);
+      return;
+    }
+
     bar.classList.remove('show');
     bar.innerHTML = '';
   }
@@ -3721,12 +4144,16 @@
     const seg = state.edSegments[segIdx];
     if (!seg || srcTime - seg.start < 0.25 || seg.end - srcTime < 0.25) { toast('Сдвинь курсор ближе к центру клипа для разреза'); return; }
     const splitPt = Math.round(srcTime * 20) / 20;
-    const left = { id: seg.id, start: seg.start, end: splitPt };
-    const right = { id: uidStr('seg'), start: splitPt, end: seg.end };
+    const left = { ...seg, end: splitPt, transition: 'cut' };
+    const rightId = uidStr('seg');
+    const right = { ...seg, id: rightId, start: splitPt };
+    const reg = mediaRegistry.get(seg.id);
+    if (reg) mediaRegistry.set(rightId, reg);
     state.edSegments.splice(segIdx, 1, left, right);
     state.edSelectedSegId = right.id;
     pushEdHistory();
     renderNleTimeline();
+    renderClipInspector();
     haptic('light');
     toast(`Разрез на ${state.edPlayheadTl.toFixed(1)}с`);
   }
@@ -3801,6 +4228,7 @@
     stopEditorPlayback();
     if (state.edVideoFile && state.edVideoUrl) URL.revokeObjectURL(state.edVideoUrl);
     state.edJobId = jobId; state.edVideoFile = file; state.edVideoUrl = url;
+    state.edActiveSrcUrl = url ? new URL(url, window.location.origin).href : '';
     state.edSourceLabel = label || 'Видео';
     state.edSegments = []; state.edThumbs = []; state.edPlayheadTl = 0;
     state.edHistory = []; state.edHistoryIdx = -1;
@@ -3869,8 +4297,9 @@
     if (state.edPlaying) { stopEditorPlayback(); return; }
     const total = getTotalTimelineDur();
     if (state.edPlayheadTl >= total - 0.08) seekTimeline(0);
-    const { srcTime } = timelineToSource(state.edPlayheadTl);
-    vid.currentTime = srcTime;
+    const { segIdx, seg, srcTime } = timelineToSource(state.edPlayheadTl);
+    _edPlayingSegIdx = segIdx;
+    ensurePreviewSrcForSeg(seg || { url: state.edVideoUrl }, srcTime);
     vid.playbackRate = state.edSpeed;
     vid.volume = Math.min(1, state.edVidVol);
     vid.muted = state.edVidVol <= 0.01;
@@ -3946,6 +4375,25 @@
     fd.append('trim_start', String(segArr[0] ? segArr[0][0] : 0));
     fd.append('trim_end', String(segArr[0] ? segArr[0][1] : state.edDuration || 0));
     fd.append('segments', JSON.stringify(segArr));
+
+    // Pack multi-clip V1 sequence + cut transitions!
+    let v1UpIdx = 0;
+    const v1Payload = [];
+    for (const seg of state.edSegments) {
+      const stType = seg.sourceType || 'primary';
+      if (stType === 'upload') {
+        const reg = mediaRegistry.get(seg.id);
+        if (reg && reg.file) {
+          fd.append('v1_extra_videos', reg.file);
+          v1Payload.push({ source_type: 'upload', upload_idx: v1UpIdx++, start: seg.start, end: seg.end, transition: seg.transition || 'cut' });
+        }
+      } else if (stType === 'job' && seg.jobId) {
+        v1Payload.push({ source_type: 'job', job_id: seg.jobId, start: seg.start, end: seg.end, transition: seg.transition || 'cut' });
+      } else {
+        v1Payload.push({ source_type: 'primary', start: seg.start, end: seg.end, transition: seg.transition || 'cut' });
+      }
+    }
+    if (v1Payload.length) fd.append('v1_clips', JSON.stringify(v1Payload));
     fd.append('speed', String(state.edSpeed));
     fd.append('ratio', $('edRatio').value || 'keep');
     fd.append('lut', state.edLut);
@@ -4348,6 +4796,7 @@
 
   function renderGallery() {
     renderCounts();
+    renderV1GalleryStrip();
     renderOverlayGalleryStrip();
     renderAutoGalleryStrip();
     renderMontageQuickPicks();
@@ -4682,11 +5131,22 @@
       }
     });
 
-    // Prompts, @Mention Liquid Glass Autocomplete, Interactive Scene Builder & Director
+    // Prompts, @Mention Liquid Glass Autocomplete, Quiet Prompt Assist & Cinema Boost
+    let _paTimer = null;
+    const schedulePromptAssist = () => { clearTimeout(_paTimer); _paTimer = setTimeout(renderPromptAssist, 220); };
     $('videoPrompt').addEventListener('input', (e) => {
       $('videoPromptCount').textContent = e.target.value.length;
       updateMentionPopup();
+      schedulePromptAssist();
     });
+    qsa('#cinemaBoostPills .seg-pill').forEach((p) => p.addEventListener('click', () => {
+      state.cinemaBoost = p.dataset.cboost || 'off';
+      qsa('#cinemaBoostPills .seg-pill').forEach((x) => x.classList.toggle('active', x === p));
+      updateCinemaBoostBadge();
+      haptic('selection');
+    }));
+    if ($('qcAddBtn')) $('qcAddBtn').addEventListener('click', addQuickTimedCue);
+    if ($('quickCueClearBtn')) $('quickCueClearBtn').addEventListener('click', () => { state.cameraCues = []; renderCameraCues(); });
     $('videoPrompt').addEventListener('click', updateMentionPopup);
     $('videoPrompt').addEventListener('blur', () => setTimeout(closeMentionPopup, 140));
     $('videoPrompt').addEventListener('keydown', (e) => {
@@ -4736,13 +5196,16 @@
     }
     $('insertSceneLookBtn').addEventListener('click', () => {
       const sl = state.sceneLook;
-      const prompts = ['comp', 'lens', 'light', 'stock'].map((c) => findLookItem(c, sl[c])).filter(Boolean).map((x) => x.prompt);
-      if (!prompts.length) { toast('Сначала выбери хотя бы 1 карточку Lookbook'); return; }
+      const items = ['comp', 'lens', 'light', 'stock'].map((c) => findLookItem(c, sl[c])).filter(Boolean);
+      if (!items.length) { toast('Сначала выбери хотя бы 1 карточку Lookbook'); return; }
       const targetTa = (state.lookbookTarget === 'image' || state.mode === 'image') ? $('nanoPrompt') : $('videoPrompt');
-      insertTokenAtPromptCursor(targetTa, prompts.join(', ') + '.');
+      const curLow = (targetTa.value || '').toLowerCase();
+      const fresh = items.map((x) => x.prompt).filter((p) => !curLow.includes(p.slice(0, 26).toLowerCase()));
       closeSheet('sceneSheet');
+      if (!fresh.length) { toast('Выбранные теги Lookbook уже есть в сценарии'); return; }
+      appendSnippetCleanly(targetTa, fresh.join(', ') + '.');
       haptic('success');
-      toast('Теги Lookbook вставлены в сценарий');
+      toast(`Добавлено в конец промпта (${fresh.length})`);
     });
     $('clearSceneLookBtn').addEventListener('click', () => {
       state.sceneLook = { light: null, lens: null, stock: null, comp: null };
@@ -4832,6 +5295,33 @@
       qsa('#amDurPills .seg-pill').forEach((x) => x.classList.toggle('active', x === p));
     }));
     $('startAutoMontageBtn').addEventListener('click', runAutoMontage);
+    if ($('amOpenInMontageBtn')) {
+      $('amOpenInMontageBtn').addEventListener('click', async () => {
+        const vids = state.amItems.filter((x) => !x.isImage);
+        if (!vids.length) { toast('Сначала добавь хотя бы 1 видео-клип в очередь Автомонтажа'); return; }
+        setMode('montage', true);
+        setEdTab('cut');
+        const first = vids[0];
+        if (first.kind === 'job') {
+          const j = state.tasks.find((t) => t.id === first.jobId);
+          if (j) openInEditor(j);
+        } else if (first.file) {
+          loadEditorVideoSource({ url: URL.createObjectURL(first.file), label: first.title, jobId: null, file: first.file });
+        }
+        setTimeout(async () => {
+          for (const it of vids.slice(1)) {
+            if (it.kind === 'job') {
+              const j = state.tasks.find((t) => t.id === it.jobId);
+              if (j) await appendV1ClipFromJob(j);
+            } else if (it.file) {
+              await appendV1ClipFromFile(it.file);
+            }
+          }
+          if (state.amMusic) await addEditorAudioFiles([state.amMusic]);
+          toast(`В Монтаж (V1) перенесено клипов: ${vids.length}`);
+        }, 450);
+      });
+    }
 
     $('nanoPrompt').addEventListener('input', (e) => { $('nanoPromptCount').textContent = e.target.value.length; });
     $('togglePromptVaultBtn').addEventListener('click', () => $('promptVaultDrawer').classList.toggle('show'));
@@ -4928,14 +5418,26 @@
     qsa('#edToolTabs .ed-tab-btn').forEach((b) => b.addEventListener('click', () => setEdTab(b.dataset.edtab)));
     $('edVideoInput').addEventListener('change', (e) => { if (e.target.files[0]) loadEditorVideoSource({ url: URL.createObjectURL(e.target.files[0]), label: e.target.files[0].name, jobId: null, file: e.target.files[0] }); e.target.value = ''; });
     wireDropZone($('edVideoDrop'), (files) => { if (files[0]) loadEditorVideoSource({ url: URL.createObjectURL(files[0]), label: files[0].name, jobId: null, file: files[0] }); });
+    if ($('edV1AddInput')) {
+      $('edV1AddInput').addEventListener('change', async (e) => {
+        for (const f of Array.from(e.target.files || [])) await appendV1ClipFromFile(f);
+        e.target.value = '';
+      });
+    }
     $('edOverlayInput').addEventListener('change', (e) => { if (e.target.files[0]) addOverlayVideoFile(e.target.files[0]); e.target.value = ''; });
     $('addAudioLaneSideBtn').addEventListener('click', addAudioLane);
 
     const edVid = $('edPreviewVideo');
     edVid.addEventListener('loadedmetadata', () => {
+      // Only initialize primary V1 segment when edSegments is empty (prevents clobbering multi-clip V1 on source switch!)
+      if (state.edSegments.length) return;
       const d = Math.max(0.5, edVid.duration || 5);
       state.edDuration = Math.round(d * 20) / 20;
-      const seg = { id: uidStr('seg'), start: 0, end: state.edDuration };
+      const seg = {
+        id: uidStr('seg'), start: 0, end: state.edDuration, origDur: state.edDuration,
+        sourceType: 'primary', jobId: state.edJobId || '', url: state.edVideoUrl,
+        title: state.edSourceLabel || 'Видео', transition: 'cut', thumbs: [], peaks: [],
+      };
       state.edSegments = [seg];
       state.edSelectedSegId = seg.id;
       state.edPlayheadTl = 0;
@@ -5038,6 +5540,8 @@
     $('edRedoBtn').addEventListener('click', redoEd);
     $('edSplitBtn').addEventListener('click', splitAtPlayhead);
     $('edDelSegBtn').addEventListener('click', deleteSelectedSegment);
+    if ($('edBeatPrevBtn')) $('edBeatPrevBtn').addEventListener('click', () => jumpToBeat(-1));
+    if ($('edBeatNextBtn')) $('edBeatNextBtn').addEventListener('click', () => jumpToBeat(1));
     $('edSnapBeatBtn').addEventListener('click', () => {
       state.edSnapBeats = !state.edSnapBeats;
       $('edSnapBeatBtn').classList.toggle('accent', state.edSnapBeats);

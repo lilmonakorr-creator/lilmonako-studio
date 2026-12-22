@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="https://telegram.org/js/telegram-web-app.js?65"></script>
-  <link rel="stylesheet" href="/static/app.css?v=13">
+  <link rel="stylesheet" href="/static/app.css?v=15">
 </head>
 <body data-mode="video" data-engine="happywan" data-mobile-view="create" data-ed-tab="cut">
   <div class="ambient" aria-hidden="true">
@@ -181,44 +181,98 @@
               </div>
             </div>
 
-            <!-- Shot Recipe Bar (4 live slots right above prompt: Свет / Оптика / Плёнка / Камера) -->
-            <div class="shot-recipe-bar" id="shotRecipeBar" aria-label="Рецепт кадра"></div>
-
             <!-- Clickable @Image1 / @Audio1 / @Video1 Quick-Tag Strip -->
             <div class="asset-tag-bar" id="promptAssetTags"></div>
 
             <div class="prompt-wrap">
               <textarea id="videoPrompt" maxlength="20000"
-                placeholder="Опиши сцену… Введи @ чтобы отметить конкретное загруженное фото (@Image1), звук или камеру"></textarea>
+                placeholder="Вставь готовый сценарий или опиши сцену… Введи @ чтобы отметить фото (@Image1) или звук"></textarea>
               <div class="mention-popup" id="mentionPopup" role="listbox" aria-label="Упомянуть референс"></div>
             </div>
 
-            <!-- Clean 3-Trigger Floating Drawer Bar with Live Visual Thumbnails -->
-            <div class="studio-sheet-bar">
-              <button type="button" class="sheet-trigger" id="openCameraSheetBtn">
-                <video class="st-thumb" id="camTriggerThumb" muted loop playsinline autoplay></video>
-                <svg class="st-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M3 7V5a2 2 0 012-2h2M17 3h2a2 2 0 012 2v2M21 17v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2"/></svg>
-                <div class="st-txt">
-                  <strong>Камера 3D</strong>
-                  <span id="camTriggerSub">Авто · Кино</span>
+            <!-- Quiet Smart Prompt Check Bar (hidden until it detects ratio/duration mismatch, celebrity risk or unused @Image) -->
+            <div class="prompt-assist-bar" id="promptAssistBar"></div>
+
+            <!-- Collapsible Cinema Boost, Style Lookbook & Timed Moments Drawer (keeps main screen clean!) -->
+            <details class="glass-fold cinema-boost-fold" id="cinemaBoostFold" style="margin-top:9px">
+              <summary>
+                <span class="fold-title">
+                  <svg viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M8.5 5.5v13M15.5 5.5v13"/></svg>
+                  Киношность · Стиль и моменты
+                </span>
+                <span class="hint-pill" id="cinemaBoostBadge">Выкл</span>
+              </summary>
+              <div class="fold-body">
+                <div class="field">
+                  <label>Уровень киношности (аккуратно усиливает свет, оптику и фактуру, не ломая твой текст)</label>
+                  <div class="seg-pills cam-pills-wrap" id="cinemaBoostPills">
+                    <button type="button" class="seg-pill active" data-cboost="off">Выкл</button>
+                    <button type="button" class="seg-pill" data-cboost="subtle">Мягко</button>
+                    <button type="button" class="seg-pill" data-cboost="arri">ARRI 35mm</button>
+                    <button type="button" class="seg-pill" data-cboost="kodak">500T</button>
+                    <button type="button" class="seg-pill" data-cboost="a24">Клип A24</button>
+                  </div>
                 </div>
-              </button>
-              <button type="button" class="sheet-trigger" id="openSceneSheetBtn">
-                <img class="st-thumb" id="sceneTriggerThumb" alt="">
-                <svg class="st-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
-                <div class="st-txt">
-                  <strong>Lookbook</strong>
-                  <span id="sceneLookSummary">26 рефов</span>
+
+                <!-- 4-Slot Shot Recipe Bar (now neatly tucked inside dropdown!) -->
+                <div class="shot-recipe-bar" id="shotRecipeBar" aria-label="Рецепт кадра"></div>
+
+                <!-- Simple Timed Moments Builder (insert camera/action at exact second!) -->
+                <div class="quick-cue-box">
+                  <div class="sec-head" style="margin-bottom:6px">
+                    <span class="director-label">Моменты по секундам (камера / акцент)</span>
+                    <button type="button" class="btn-xs" id="quickCueClearBtn" style="padding:2px 7px;font-size:10px;display:none">Очистить</button>
+                  </div>
+                  <div class="quick-cue-row">
+                    <label class="qc-sec-wrap" title="На какой секунде начнётся движение">
+                      <span>сек</span>
+                      <input type="number" id="qcTimeIn" min="0" max="45" step="0.5" value="0">
+                    </label>
+                    <select id="qcMoveSel">
+                      <option value="dolly_in">Dolly In · Наезд</option>
+                      <option value="dolly_out">Dolly Out · Отъезд</option>
+                      <option value="orbit_360">Orbit 360 · Облёт</option>
+                      <option value="fpv_drone">FPV Drone · Пролёт</option>
+                      <option value="crash_zoom">Crash Zoom · Резкий зум</option>
+                      <option value="crane_up">Crane Up · Подъём крана</option>
+                      <option value="handheld">Handheld · Ручная 35mm</option>
+                      <option value="bullet_time">Bullet Time · Стоп-время</option>
+                      <option value="tracking_side">Side Track · Проезд сбоку</option>
+                    </select>
+                    <button type="button" class="btn-xs accent" id="qcAddBtn" style="padding:6px 10px">+ Момент</button>
+                  </div>
+                  <input type="text" id="qcNoteIn" placeholder="Опционально: что происходит в эту секунду (например: резко смотрит в камеру)" style="padding:6px 9px;font-size:11.5px;margin-top:5px">
+                  <div class="qc-chips" id="qcChips"></div>
                 </div>
-              </button>
-              <button type="button" class="sheet-trigger" id="openDirectorSheetBtn">
-                <svg class="st-ico" viewBox="0 0 24 24"><polygon points="12 3 14.5 9.5 21 12 14.5 14.5 12 21 9.5 14.5 3 12 9.5 9.5"/></svg>
-                <div class="st-txt">
-                  <strong>AI-Режиссёр</strong>
-                  <span id="directorTriggerSub">Gemini</span>
+
+                <!-- Visual Pickers (Lookbook / Camera 3D / AI Director) -->
+                <div class="studio-sheet-bar" style="margin-top:2px">
+                  <button type="button" class="sheet-trigger" id="openCameraSheetBtn">
+                    <video class="st-thumb" id="camTriggerThumb" muted loop playsinline autoplay></video>
+                    <svg class="st-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M3 7V5a2 2 0 012-2h2M17 3h2a2 2 0 012 2v2M21 17v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2"/></svg>
+                    <div class="st-txt">
+                      <strong>Камера 3D</strong>
+                      <span id="camTriggerSub">Авто · Кино</span>
+                    </div>
+                  </button>
+                  <button type="button" class="sheet-trigger" id="openSceneSheetBtn">
+                    <img class="st-thumb" id="sceneTriggerThumb" alt="">
+                    <svg class="st-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
+                    <div class="st-txt">
+                      <strong>Lookbook</strong>
+                      <span id="sceneLookSummary">26 рефов</span>
+                    </div>
+                  </button>
+                  <button type="button" class="sheet-trigger" id="openDirectorSheetBtn">
+                    <svg class="st-ico" viewBox="0 0 24 24"><polygon points="12 3 14.5 9.5 21 12 14.5 14.5 12 21 9.5 14.5 3 12 9.5 9.5"/></svg>
+                    <div class="st-txt">
+                      <strong>AI-Режиссёр</strong>
+                      <span id="directorTriggerSub">Gemini</span>
+                    </div>
+                  </button>
                 </div>
-              </button>
-            </div>
+              </div>
+            </details>
 
             <div class="vault-drawer" id="promptVaultDrawer">
               <div style="display:flex;gap:6px">
@@ -435,6 +489,19 @@
                 </div>
               </label>
               <input id="edVideoInput" type="file" accept="video/*,.mp4,.mov,.webm">
+
+              <!-- Multi-Clip V1 Append Strip (stitch multiple videos in sequence right on V1!) -->
+              <div class="v2-box" id="v1AppendBox" style="margin-top:9px">
+                <div class="sec-head" style="margin-bottom:6px">
+                  <span class="label" style="font-size:12px">
+                    <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                    Добавить клип подряд на V1
+                  </span>
+                  <label class="btn-xs accent" for="edV1AddInput" style="cursor:pointer">+ С ПК</label>
+                  <input id="edV1AddInput" type="file" accept="video/*,.mp4,.mov,.webm" multiple>
+                </div>
+                <div class="v2-gallery-strip" id="edV1GalleryStrip"></div>
+              </div>
 
               <!-- 1-Click Cinema Visual FX Hits on Timeline -->
               <div class="v2-box" style="margin-top:10px">
@@ -882,6 +949,9 @@
               <svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
               Собрать Автомонтаж
             </button>
+            <button type="button" class="btn-xs" id="amOpenInMontageBtn" style="width:100%;justify-content:center;margin-top:7px;padding:8px 10px">
+              Открыть выбранные клипы в ручном Монтаже (V1)
+            </button>
             <div class="inline-gen" id="amStatus"></div>
           </section>
         </div>
@@ -943,7 +1013,9 @@
                 <button type="button" class="btn-xs danger" id="edDelSegBtn" title="Удалить выбранный элемент (Delete)">
                   <svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
                 </button>
+                <button type="button" class="btn-xs" id="edBeatPrevBtn" style="display:none" title="К предыдущему биту музыки">‹ Бит</button>
                 <button type="button" class="btn-xs" id="edSnapBeatBtn" style="display:none" title="Магнитное прилипание к битам музыки">Бит</button>
+                <button type="button" class="btn-xs" id="edBeatNextBtn" style="display:none" title="К следующему биту музыки">Бит ›</button>
                 <button type="button" class="btn-xs accent show-mob" id="edMobExportBtn" title="Сохранить MP4">MP4</button>
               </div>
 
@@ -975,7 +1047,8 @@
 
           <!-- Minimal CapCut-style Quick-Add Layer Bar -->
           <div class="nle-quick-bar">
-            <span class="nle-quick-lbl">Добавить слой:</span>
+            <span class="nle-quick-lbl">Добавить:</span>
+            <label class="btn-xs accent" for="edV1AddInput" style="cursor:pointer">+ Клип V1</label>
             <button type="button" class="btn-xs" id="quickAddTitleBtn">+ Титр T1</button>
             <button type="button" class="btn-xs" id="quickAddFxBtn">+ FX-удар</button>
             <button type="button" class="btn-xs" id="quickAddV2Btn">+ Видео V2</button>
@@ -1431,6 +1504,6 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script src="/static/app.js?v=13"></script>
+  <script src="/static/app.js?v=15"></script>
 </body>
 </html>
