@@ -851,6 +851,8 @@
 
   async function openSettingsModal() {
     $('settingsModal').classList.add('open');
+    if ($('setPrMsg')) $('setPrMsg').textContent = '';
+    if ($('setProRouterInput')) $('setProRouterInput').value = '';
     $('setGemMsg').textContent = '';
     $('setGeminiInput').value = '';
     $('setFalInput').value = '';
@@ -862,11 +864,34 @@
 
   function applySettingsStatus(s) {
     if (!s) return;
+    if ($('setPrStatus')) {
+      $('setPrStatus').textContent = s.prorouter_configured ? `Активен (${s.prorouter_masked})` : 'Не задан';
+      $('setPrStatus').style.color = s.prorouter_configured ? 'var(--green)' : 'var(--text-3)';
+    }
+    if ($('clearProRouterBtn')) $('clearProRouterBtn').style.display = s.prorouter_source === 'ui' ? '' : 'none';
     $('setGemStatus').textContent = s.gemini_configured ? `Активен (${s.gemini_masked})` : 'Не задан';
     $('setGemStatus').style.color = s.gemini_configured ? 'var(--green)' : 'var(--text-3)';
     $('clearGeminiBtn').style.display = s.gemini_source === 'ui' ? '' : 'none';
     $('setFalStatus').textContent = s.fal_configured ? `Активен (${s.fal_masked})` : 'Не задан';
     $('setFalStatus').style.color = s.fal_configured ? 'var(--green)' : 'var(--text-3)';
+  }
+
+  async function testProRouterKey() {
+    const key = ($('setProRouterInput') ? $('setProRouterInput').value : '').trim();
+    const msg = $('setPrMsg');
+    if (msg) { msg.style.color = 'var(--text-2)'; msg.textContent = 'Проверяем подключение к ProRouter…'; }
+    if ($('testProRouterBtn')) $('testProRouterBtn').disabled = true;
+    try {
+      const res = await api('/api/settings/test-prorouter', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prorouter_api_key: key || null }),
+      });
+      if (msg) { msg.style.color = 'var(--green)'; msg.textContent = res.message || 'Ключ ProRouter подтверждён'; }
+    } catch (err) {
+      if (msg) { msg.style.color = 'var(--red)'; msg.textContent = err.message; }
+    } finally {
+      if ($('testProRouterBtn')) $('testProRouterBtn').disabled = false;
+    }
   }
 
   async function testGeminiKey() {
@@ -887,12 +912,14 @@
   }
 
   async function saveApiSettings() {
+    const pr = ($('setProRouterInput') ? $('setProRouterInput').value : '').trim();
     const gem = $('setGeminiInput').value.trim();
     const fal = $('setFalInput').value.trim();
-    if (!gem && !fal) { closeSettingsModal(); return; }
+    if (!pr && !gem && !fal) { closeSettingsModal(); return; }
     $('saveSettingsBtn').disabled = true;
     try {
       const payload = {};
+      if (pr) payload.prorouter_api_key = pr;
       if (gem) payload.gemini_api_key = gem;
       if (fal) payload.fal_key = fal;
       applySettingsStatus(await api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }));
@@ -5099,6 +5126,13 @@
     $('settingsCloseBtn').addEventListener('click', closeSettingsModal);
     $('settingsModal').addEventListener('click', (e) => { if (e.target === $('settingsModal')) closeSettingsModal(); });
     $('testGeminiBtn').addEventListener('click', testGeminiKey);
+    if ($('testProRouterBtn')) $('testProRouterBtn').addEventListener('click', testProRouterKey);
+    if ($('clearProRouterBtn')) {
+      $('clearProRouterBtn').addEventListener('click', async () => {
+        try { applySettingsStatus(await api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prorouter_api_key: '__CLEAR__' }) })); await refreshAll(); toast('Ключ ProRouter сброшен'); }
+        catch (err) { toast(err.message); }
+      });
+    }
     $('saveSettingsBtn').addEventListener('click', saveApiSettings);
     $('clearGeminiBtn').addEventListener('click', async () => {
       try { applySettingsStatus(await api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gemini_api_key: '__CLEAR__' }) })); await refreshAll(); toast('Ключ сброшен'); }

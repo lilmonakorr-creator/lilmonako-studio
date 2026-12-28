@@ -51,6 +51,20 @@ from pydantic import BaseModel
 # ---------------------------------------------------------------- настройки
 
 BASE_DIR = Path(__file__).resolve().parent
+
+# Load local .env if present (gitignored; env vars set on Railway take precedence)
+_env_file = BASE_DIR / ".env"
+if _env_file.is_file():
+    for _raw_ln in _env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+        _ln = _raw_ln.strip()
+        if not _ln or _ln.startswith("#") or "=" not in _ln:
+            continue
+        _ek, _ev = _ln.split("=", 1)
+        _ek = _ek.strip()
+        _ev = _ev.strip().strip('"').strip("'")
+        if _ek and _ek not in os.environ:
+            os.environ[_ek] = _ev
+
 DATA_DIR = Path(os.getenv("DATA_DIR", str(BASE_DIR / "data"))).resolve()
 UPLOAD_DIR = DATA_DIR / "uploads"
 VIDEO_DIR = DATA_DIR / "videos"
@@ -66,6 +80,11 @@ DASHSCOPE_API_KEY = os.getenv("DASHSCOPE_API_KEY", "").strip()
 WORKSPACE_ID = os.getenv("ALIBABA_WORKSPACE_ID", "").strip()
 REGION = os.getenv("ALIBABA_REGION", "ap-southeast-1").strip()
 MODEL = os.getenv("HAPPYWAN_MODEL", "happywan-prime").strip()
+
+# ProRouter (HappyWan Prime via OpenAI-video gateway — works without Alibaba Cloud billing)
+PROROUTER_API_KEY = os.getenv("PROROUTER_API_KEY", "").strip()
+PROROUTER_BASE_URL = os.getenv("PROROUTER_BASE_URL", "https://prorouter.ai/api").strip().rstrip("/")
+PROROUTER_HAPPYWAN_MODEL = os.getenv("PROROUTER_HAPPYWAN_MODEL", "happywan-prime").strip()
 
 # fal.ai (SeedVR2 + Nano Banana + Kling 3.0/O1 + ByteDance Seedance 2.0)
 FAL_KEY = os.getenv("FAL_KEY", "").strip()
@@ -576,6 +595,14 @@ def get_gemini_key() -> str:
 
 def get_fal_key() -> str:
     return get_setting("FAL_KEY") or FAL_KEY
+
+
+def get_prorouter_key() -> str:
+    return get_setting("PROROUTER_API_KEY") or PROROUTER_API_KEY
+
+
+def is_happywan_enabled() -> bool:
+    return bool(get_prorouter_key() or (DASHSCOPE_API_KEY and WORKSPACE_ID))
 
 
 def mask_secret(val: str) -> str:
@@ -2542,9 +2569,114 @@ def load_media_b64(job_id: str) -> list[dict]:
     return media
 
 
+async def _run_happywan_prorouter(job: dict, pr_key: str) -> bytes:
+    job_id = job["id"]
+    task_id = job.get("provider_task_id")
+    gen_mode = (job.get("gen_mode") or "r2v").lower()
+    final_prompt = compose_prompt_with_camera(job["prompt"], job.get("camera", ""), job.get("camera_cues", "[]"))
+    headers = {"Authorization": f"Bearer {pr_key}"}
+
+    async with httpx.AsyncClient(timeout=300) as client:
+        if not task_id:
+            media = load_media_b64(job_id)
+            if gen_mode == "v2v_edit":
+                ref_type = "edit"
+                ratio_val = "adaptive"
+                dur_val = -1
+            elif gen_mode == "extend":
+                ref_type = "extend"
+                ratio_val = "adaptive"
+                dur_val = int(job["duration"])
+            elif gen_mode == "t2v" or not media:
+                ref_type = "auto"
+                ratio_val = job.get("ratio") or "adaptive"
+                dur_val = int(job["duration"])
+            else:
+                ref_type = "reference"
+                ratio_val = job.get("ratio") or "adaptive"
+                dur_val = int(job["duration"])
+
+            payload: dict = {
+                "model": PROROUTER_HAPPYWAN_MODEL or "happywan-prime",
+                "prompt": final_prompt,
+                "seconds": str(dur_val if dur_val > 0 else 5),
+                "duration": dur_val,
+                "resolution": job["resolution"],
+                "ratio": ratio_val,
+                "audio": bool(job["audio"]),
+                "reference_task_type": ref_type,
+            }
+            if media:
+                payload["media"] = media
+
+            r = await client.post(
+                f"{PROROUTER_BASE_URL}/v1/videos",
+                headers={**headers, "Content-Type": "application/json"},
+                json=payload,
+            )
+            if r.status_code >= 400:
+                raise RuntimeError(f"ProRouter {r.status_code}: {r.text[:500]}")
+            resp_json = r.json()
+            task_id = (
+                resp_json.get("id")
+                or resp_json.get("task_id")
+                or (resp_json.get("output") or {}).get("task_id")
+                or (resp_json.get("data") or {}).get("task_id")
+            )
+            if not task_id:
+                raise RuntimeError(f"ProRouter не вернул task_id: {str(resp_json)[:300]}")
+            with db() as c:
+                c.execute(
+                    "UPDATE jobs SET provider_task_id=?, updated_at=? WHERE id=?",
+                    (str(task_id), int(time.time()), job_id),
+                )
+
+        result: dict = {}
+        final_status = ""
+        for _ in range(POLL_ATTEMPTS):
+            await asyncio.sleep(POLL_SECONDS)
+            pr = await client.get(f"{PROROUTER_BASE_URL}/v1/videos/{task_id}", headers=headers)
+            if pr.status_code >= 400:
+                raise RuntimeError(f"ProRouter poll {pr.status_code}: {pr.text[:300]}")
+            result = pr.json() or {}
+            raw_st = (
+                result.get("status")
+                or (result.get("output") or {}).get("task_status")
+                or (result.get("data") or {}).get("status")
+                or ""
+            )
+            final_status = str(raw_st).lower()
+            if final_status in ("completed", "succeeded", "success", "failed", "failure", "canceled", "cancelled", "error"):
+                break
+
+        if final_status not in ("completed", "succeeded", "success"):
+            err_detail = result.get("error") or (result.get("output") or {}).get("message") or result.get("message") or result
+            raise RuntimeError(f"ProRouter {final_status or 'timeout'}: {str(err_detail)[:400]}")
+
+        video_url = (
+            result.get("url")
+            or result.get("video_url")
+            or (result.get("output") or {}).get("video_url")
+            or (result.get("data") or {}).get("url")
+        )
+        if video_url:
+            vr = await client.get(video_url, timeout=600)
+            vr.raise_for_status()
+            return vr.content
+
+        # OpenAI-video binary content download endpoint
+        cr = await client.get(f"{PROROUTER_BASE_URL}/v1/videos/{task_id}/content", headers=headers, timeout=600)
+        if cr.status_code >= 400:
+            raise RuntimeError(f"ProRouter download {cr.status_code}: {cr.text[:300]}")
+        return cr.content
+
+
 async def run_happywan_job(job: dict) -> bytes:
+    pr_key = get_prorouter_key()
+    if pr_key:
+        return await _run_happywan_prorouter(job, pr_key)
     if not DASHSCOPE_API_KEY or not WORKSPACE_ID:
-        raise RuntimeError("Ключ Alibaba Cloud не настроен: DASHSCOPE_API_KEY / ALIBABA_WORKSPACE_ID")
+        raise RuntimeError("HappyWan не настроен: добавь PROROUTER_API_KEY в Настройки студии или Railway Variables")
 
     job_id = job["id"]
     task_id = job.get("provider_task_id")
@@ -3335,7 +3467,7 @@ async def health():
     return {
         "ok": True,
         "version": "11.0",
-        "happywan": bool(DASHSCOPE_API_KEY and WORKSPACE_ID),
+        "happywan": is_happywan_enabled(),
         "kling": fal_ok,
         "seedance": fal_ok,
         "nano_banana": bool(gem_ok or fal_ok),
@@ -3443,7 +3575,7 @@ async def me(user: dict = Depends(current_user)):
         "ratios": VIDEO_RATIOS,
         "prices": PRICE_PER_SECOND,
         "engines": {
-            "happywan": {**VIDEO_ENGINES["happywan"], "enabled": bool(DASHSCOPE_API_KEY and WORKSPACE_ID)},
+            "happywan": {**VIDEO_ENGINES["happywan"], "enabled": is_happywan_enabled()},
             "kling": {**VIDEO_ENGINES["kling"], "enabled": fal_ok},
             "seedance": {**VIDEO_ENGINES["seedance"], "enabled": fal_ok},
         },
@@ -3452,7 +3584,7 @@ async def me(user: dict = Depends(current_user)):
         "jobs_count": jrow["n"],
         "images_count": irow["n"],
         "spent_usd": round((jrow["s"] or 0) + (irow["s"] or 0) + (urow["s"] or 0), 2),
-        "happywan_enabled": bool(DASHSCOPE_API_KEY and WORKSPACE_ID),
+        "happywan_enabled": is_happywan_enabled(),
         "kling_enabled": fal_ok,
         "seedance_enabled": fal_ok,
         "upscale_enabled": fal_ok,
@@ -3470,6 +3602,7 @@ async def me(user: dict = Depends(current_user)):
 # ---------------------------------------------------------------- API: Настройки и API-ключи (Gemini / fal.ai)
 
 class SettingsUpdateBody(BaseModel):
+    prorouter_api_key: str | None = None
     gemini_api_key: str | None = None
     fal_key: str | None = None
 
@@ -3478,19 +3611,28 @@ class TestGeminiBody(BaseModel):
     gemini_api_key: str | None = None
 
 
+class TestProRouterBody(BaseModel):
+    prorouter_api_key: str | None = None
+
+
 def _settings_payload() -> dict:
+    db_pr = get_setting("PROROUTER_API_KEY")
     db_gem = get_setting("GEMINI_API_KEY")
     db_fal = get_setting("FAL_KEY")
+    eff_pr = db_pr or PROROUTER_API_KEY
     eff_gem = db_gem or GEMINI_API_KEY
     eff_fal = db_fal or FAL_KEY
     return {
+        "prorouter_configured": bool(eff_pr),
+        "prorouter_masked": mask_secret(eff_pr),
+        "prorouter_source": "ui" if db_pr else ("env" if PROROUTER_API_KEY else ""),
         "gemini_configured": bool(eff_gem),
         "gemini_masked": mask_secret(eff_gem),
         "gemini_source": "ui" if db_gem else ("env" if GEMINI_API_KEY else ""),
         "fal_configured": bool(eff_fal),
         "fal_masked": mask_secret(eff_fal),
         "fal_source": "ui" if db_fal else ("env" if FAL_KEY else ""),
-        "happywan_configured": bool(DASHSCOPE_API_KEY and WORKSPACE_ID),
+        "happywan_configured": is_happywan_enabled(),
     }
 
 
@@ -3501,6 +3643,12 @@ async def get_api_settings(user: dict = Depends(current_user)):
 
 @app.post("/api/settings")
 async def update_api_settings(body: SettingsUpdateBody, user: dict = Depends(current_user)):
+    if body.prorouter_api_key is not None:
+        v = body.prorouter_api_key.strip()
+        if v == "__CLEAR__":
+            set_setting("PROROUTER_API_KEY", "")
+        elif v:
+            set_setting("PROROUTER_API_KEY", v)
     if body.gemini_api_key is not None:
         v = body.gemini_api_key.strip()
         if v == "__CLEAR__":
@@ -3514,6 +3662,25 @@ async def update_api_settings(body: SettingsUpdateBody, user: dict = Depends(cur
         elif v:
             set_setting("FAL_KEY", v)
     return _settings_payload()
+
+
+@app.post("/api/settings/test-prorouter")
+async def test_prorouter_key(body: TestProRouterBody, user: dict = Depends(current_user)):
+    key = (body.prorouter_api_key or "").strip() or get_prorouter_key()
+    if not key:
+        raise HTTPException(400, "Сначала вставь PROROUTER_API_KEY")
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            r = await client.get(f"{PROROUTER_BASE_URL}/v1/models", headers={"Authorization": f"Bearer {key}"})
+        if r.status_code == 200:
+            models = [m.get("id") for m in (r.json().get("data") or []) if m.get("id")]
+            preview = ", ".join(models[:4]) if models else "подключено"
+            return {"ok": True, "message": f"Ключ ProRouter подтверждён ({preview})"}
+        raise HTTPException(400, f"ProRouter отклонил ключ ({r.status_code}): {r.text[:180]}")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(502, f"Ошибка подключения к ProRouter: {str(exc)[:160]}")
 
 
 @app.post("/api/settings/test-gemini")
@@ -3824,8 +3991,8 @@ async def create_task(
         gen_mode = "r2v"
 
     eng_cfg = VIDEO_ENGINES[engine]
-    if engine == "happywan" and (not DASHSCOPE_API_KEY or not WORKSPACE_ID):
-        raise HTTPException(503, "HappyWan не настроен: нужны DASHSCOPE_API_KEY и ALIBABA_WORKSPACE_ID")
+    if engine == "happywan" and not is_happywan_enabled():
+        raise HTTPException(503, "HappyWan не настроен: вставь PROROUTER_API_KEY в Настройках или Railway Variables")
     if engine in ("kling", "seedance") and not get_fal_key():
         raise HTTPException(503, f"Для {eng_cfg['name']} нужен FAL_KEY в настройках или Railway Variables")
 
