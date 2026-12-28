@@ -81,10 +81,11 @@ WORKSPACE_ID = os.getenv("ALIBABA_WORKSPACE_ID", "").strip()
 REGION = os.getenv("ALIBABA_REGION", "ap-southeast-1").strip()
 MODEL = os.getenv("HAPPYWAN_MODEL", "happywan-prime").strip()
 
-# ProRouter (HappyWan Prime via OpenAI-video gateway — works without Alibaba Cloud billing)
+# ProRouter (HappyWan Prime + ByteDance Seedream via ProRouter gateway)
 PROROUTER_API_KEY = os.getenv("PROROUTER_API_KEY", "").strip()
 PROROUTER_BASE_URL = os.getenv("PROROUTER_BASE_URL", "https://prorouter.ai/api").strip().rstrip("/")
 PROROUTER_HAPPYWAN_MODEL = os.getenv("PROROUTER_HAPPYWAN_MODEL", "happywan-prime").strip()
+PROROUTER_SEEDREAM_MODEL = os.getenv("PROROUTER_SEEDREAM_MODEL", "doubao-seedream-5-5-261028").strip()
 
 # fal.ai (SeedVR2 + Nano Banana + Kling 3.0/O1 + ByteDance Seedance 2.0)
 FAL_KEY = os.getenv("FAL_KEY", "").strip()
@@ -165,7 +166,7 @@ NANO_ASPECT_RATIOS = [
     "auto", "16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "4:5", "21:9"
 ]
 NANO_RESOLUTIONS = ["1K", "2K", "4K"]
-NANO_PRICES = {"standard": 0.04, "pro": 0.14}
+NANO_PRICES = {"standard": 0.04, "pro": 0.14, "seedream": 0.05}
 NANO_FAL_POLL_SECONDS = 3
 NANO_FAL_POLL_ATTEMPTS = 90
 
@@ -3102,6 +3103,105 @@ async def generate_nano_fal(
     return ir.content, images[0].get("content_type") or "image/png", endpoint, (res.get("description") or "")[:500]
 
 
+async def _resolve_prorouter_seedream_model(client: httpx.AsyncClient, pr_key: str) -> str:
+    """Use configured PROROUTER_SEEDREAM_MODEL or auto-pick any enabled seedream model on the key."""
+    preferred = PROROUTER_SEEDREAM_MODEL or "doubao-seedream-5-5-261028"
+    try:
+        r = await client.get(f"{PROROUTER_BASE_URL}/v1/models", headers={"Authorization": f"Bearer {pr_key}"}, timeout=15)
+        if r.status_code == 200:
+            ids = [m.get("id") for m in (r.json().get("data") or []) if m.get("id")]
+            if preferred in ids:
+                return preferred
+            sd_models = [m for m in ids if "seedream" in m.lower()]
+            if sd_models:
+                # Prefer newest version (highest lexicographical / 5.5 > 4.5 > 4.0)
+                sd_models.sort(reverse=True)
+                return sd_models[0]
+            if ids:
+                raise RuntimeError(
+                    "На этом ключе ProRouter не включена модель Seedream "
+                    f"(сейчас доступны: {', '.join(ids[:4])}). "
+                    "Включи doubao-seedream в настройках ключа на prorouter.ai/ru/dashboard/api-keys"
+                )
+    except RuntimeError:
+        raise
+    except Exception:
+        pass
+    return preferred
+
+
+def _seedream_size_for_ratio(aspect_ratio: str, resolution: str) -> str:
+    """Map aspect ratio + 1K/2K/4K resolution to Seedream size string."""
+    res_up = (resolution or "2K").upper()
+    if aspect_ratio == "auto" or not aspect_ratio:
+        return res_up if res_up in ("2K", "4K") else "2K"
+    # Seedream 4.5/5.5 supports exact WxH pixels at 2K/4K scale
+    scale = 2 if res_up == "4K" else 1
+    dims_2k = {
+        "1:1": (2048, 2048),
+        "16:9": (2560, 1440),
+        "9:16": (1440, 2560),
+        "4:3": (2304, 1728),
+        "3:4": (1728, 2304),
+        "4:5": (1856, 2304),
+        "3:2": (2496, 1664),
+        "2:3": (1664, 2496),
+        "21:9": (3024, 1296),
+    }
+    w, h = dims_2k.get(aspect_ratio, (2048, 2048))
+    if res_up == "1K":
+        w, h = max(1024, w // 2), max(1024, h // 2)
+    elif scale == 2:
+        w, h = min(4096, w * 2), min(4096, h * 2)
+    return f"{w}x{h}"
+
+
+async def generate_seedream_prorouter(
+    client: httpx.AsyncClient,
+    prompt: str,
+    ref_paths: list[Path],
+    aspect_ratio: str,
+    resolution: str,
+) -> tuple[bytes, str, str, str]:
+    pr_key = get_prorouter_key()
+    if not pr_key:
+        raise RuntimeError("Для Seedream нужен PROROUTER_API_KEY в Настройках студии")
+
+    model_id = await _resolve_prorouter_seedream_model(client, pr_key)
+    valid_refs = [p for p in ref_paths if p.is_file()]
+    payload: dict = {
+        "model": model_id,
+        "prompt": prompt,
+        "size": _seedream_size_for_ratio(aspect_ratio, resolution),
+        "output_format": "png",
+        "response_format": "b64_json",
+        "watermark": False,
+    }
+    if valid_refs:
+        encoded_refs = [
+            f"data:{guess_image_mime(p)};base64,{base64.b64encode(p.read_bytes()).decode('ascii')}"
+            for p in valid_refs[:6]
+        ]
+        payload["image"] = encoded_refs[0] if len(encoded_refs) == 1 else encoded_refs
+
+    headers = {"Authorization": f"Bearer {pr_key}", "Content-Type": "application/json"}
+    r = await client.post(f"{PROROUTER_BASE_URL}/v3/images/generations", headers=headers, json=payload)
+    if r.status_code == 404:
+        r = await client.post(f"{PROROUTER_BASE_URL}/v1/images/generations", headers=headers, json=payload)
+    if r.status_code >= 400:
+        raise RuntimeError(f"ProRouter Seedream {r.status_code}: {r.text[:400]}")
+
+    body = r.json() or {}
+    item = (body.get("data") or [{}])[0]
+    if item.get("b64_json"):
+        return base64.b64decode(item["b64_json"]), "image/png", model_id, ""
+    if item.get("url"):
+        ir = await client.get(item["url"], timeout=180)
+        ir.raise_for_status()
+        return ir.content, ir.headers.get("content-type", "image/png").split(";")[0], model_id, ""
+    raise RuntimeError(f"ProRouter Seedream не вернул изображение: {str(body)[:300]}")
+
+
 async def process_image(image_id: str) -> None:
     with db() as c:
         row = c.execute("SELECT * FROM images WHERE id=?", (image_id,)).fetchone()
@@ -3110,10 +3210,11 @@ async def process_image(image_id: str) -> None:
         return
     item = dict(row)
     ref_paths = [Path(r["path"]) for r in ref_rows]
+    pr_key = get_prorouter_key()
     gem_key = get_gemini_key()
     fal_key = get_fal_key()
-    if not gem_key and not fal_key:
-        fail_image(image_id, "Nano Banana не настроен: добавь GEMINI_API_KEY или FAL_KEY")
+    if not pr_key and not gem_key and not fal_key:
+        fail_image(image_id, "Фотостудия не настроена: добавь PROROUTER_API_KEY (Seedream), GEMINI_API_KEY или FAL_KEY")
         return
 
     with db() as c:
@@ -3125,9 +3226,14 @@ async def process_image(image_id: str) -> None:
         ar = item["aspect_ratio"] or "auto"
         res = item["resolution"] or "1K"
 
-        order = ["gemini"] if pref == "gemini" else (["fal"] if pref == "fal" else (
-            (["gemini"] if gem_key else []) + (["fal"] if fal_key else [])
-        ))
+        if tier == "seedream" or pref == "prorouter":
+            order = ["prorouter"]
+        elif pref == "gemini":
+            order = ["gemini"]
+        elif pref == "fal":
+            order = ["fal"]
+        else:
+            order = (["gemini"] if gem_key else []) + (["fal"] if fal_key else []) + (["prorouter"] if pr_key else [])
 
         last_err: Exception | None = None
         used_provider = model_used = note = ""
@@ -3137,7 +3243,15 @@ async def process_image(image_id: str) -> None:
         async with httpx.AsyncClient(timeout=240) as client:
             for prov in order:
                 try:
-                    if prov == "gemini":
+                    if prov == "prorouter":
+                        if not pr_key:
+                            raise RuntimeError("PROROUTER_API_KEY не задан")
+                        img_bytes, mime_type, model_used, note = await generate_seedream_prorouter(
+                            client, item["prompt"], ref_paths, ar, res
+                        )
+                        used_provider = "prorouter"
+                        break
+                    elif prov == "gemini":
                         if not gem_key:
                             raise RuntimeError("GEMINI_API_KEY не задан")
                         img_bytes, mime_type, model_used, note = await generate_nano_gemini(
@@ -3164,9 +3278,10 @@ async def process_image(image_id: str) -> None:
         out_file = IMAGE_DIR / f"{image_id}{ext}"
         out_file.write_bytes(img_bytes)
 
+        label_tier = "Seedream" if used_provider == "prorouter" else f"Nano Banana ({'Pro' if tier == 'pro' else 'Flash'})"
         await notify_image(
             item["user_id"], out_file,
-            f"Nano Banana ({'Pro' if tier == 'pro' else 'Flash'})\n{item['prompt'][:220]}",
+            f"{label_tier}\n{item['prompt'][:220]}",
         )
         with db() as c:
             c.execute(
@@ -3562,7 +3677,7 @@ async def me(user: dict = Depends(current_user)):
 
     fal_ok = bool(get_fal_key())
     gem_ok = bool(get_gemini_key())
-    nano_providers = (["gemini"] if gem_ok else []) + (["fal"] if fal_ok else [])
+    nano_providers = (["prorouter"] if get_prorouter_key() else []) + (["gemini"] if gem_ok else []) + (["fal"] if fal_ok else [])
     return {
         "id": uid,
         "first_name": user.get("first_name"),
@@ -5074,11 +5189,11 @@ async def create_image(
 ):
     uid = int(user["id"])
     prompt = prompt.strip()
-    if not get_gemini_key() and not get_fal_key():
-        raise HTTPException(503, "Nano Banana не настроен: добавь GEMINI_API_KEY или FAL_KEY в настройках")
+    if not get_prorouter_key() and not get_gemini_key() and not get_fal_key():
+        raise HTTPException(503, "Фотостудия не настроена: добавь PROROUTER_API_KEY (Seedream), GEMINI_API_KEY или FAL_KEY")
     if not prompt:
         raise HTTPException(400, "Напиши промпт")
-    if tier not in ("standard", "pro") or provider not in ("auto", "gemini", "fal"):
+    if tier not in ("standard", "pro", "seedream") or provider not in ("auto", "gemini", "fal", "prorouter"):
         raise HTTPException(400, "Недопустимые параметры")
     if aspect_ratio not in NANO_ASPECT_RATIOS or resolution not in NANO_RESOLUTIONS:
         raise HTTPException(400, "Недопустимый формат или разрешение")
@@ -5108,7 +5223,10 @@ async def create_image(
             dest.write_bytes(data)
             saved.append(dest)
 
-        price = 0.24 if (tier == "pro" and resolution == "4K") else NANO_PRICES.get(tier, 0.04)
+        if tier == "seedream" or provider == "prorouter":
+            price = 0.08 if resolution == "4K" else NANO_PRICES.get("seedream", 0.05)
+        else:
+            price = 0.24 if (tier == "pro" and resolution == "4K") else NANO_PRICES.get(tier, 0.04)
         now = int(time.time())
         with db() as c:
             c.execute(

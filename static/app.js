@@ -268,12 +268,12 @@
     amRatio: '9:16',
     amDur: 0,
 
-    // Nano Banana composer
+    // Photo Studio (Seedream + Nano Banana) composer
     nanoPhotos: [],
     nanoStyle: 'cinematic',
     nanoPrevPrompt: '',
-    nanoTier: 'standard',
-    nanoRes: '1K',
+    nanoTier: 'seedream',
+    nanoRes: '2K',
     lastImageJobId: null,
 
     // Multi-Layer Video + Dynamic Multi-Lane Audio NLE
@@ -1026,8 +1026,9 @@
   }
 
   function updateNanoPrice() {
-    let price = state.nanoTier === 'pro' ? 0.14 : 0.04;
-    if (state.nanoTier === 'pro' && state.nanoRes === '4K') price = 0.24;
+    let price = 0.04;
+    if (state.nanoTier === 'seedream') price = state.nanoRes === '4K' ? 0.08 : 0.05;
+    else if (state.nanoTier === 'pro') price = state.nanoRes === '4K' ? 0.24 : 0.14;
     $('nanoPriceLine').textContent = `~$${price.toFixed(2)}`;
   }
 
@@ -2405,14 +2406,15 @@
 
   async function submitImage() {
     const rawPrompt = $('nanoPrompt').value.trim();
-    if (!rawPrompt) { toast('Напиши промпт для Nano Banana'); return; }
+    if (!rawPrompt) { toast('Напиши промпт для генерации фото'); return; }
     const prompt = buildFinalPromptWithRecipe(rawPrompt, false);
     const btn = $('startImageBtn');
     btn.disabled = true;
     const fd = new FormData();
     fd.append('prompt', prompt);
     fd.append('tier', state.nanoTier);
-    fd.append('provider', $('nanoProvider').value || 'auto');
+    const prov = state.nanoTier === 'seedream' ? 'prorouter' : ($('nanoProvider').value || 'auto');
+    fd.append('provider', prov);
     fd.append('aspect_ratio', $('nanoAspect').value || 'auto');
     fd.append('resolution', state.nanoRes);
     const srcIds = state.nanoPhotos.filter((p) => p.id).map((p) => p.id);
@@ -2421,9 +2423,10 @@
     try {
       const res = await api('/api/images', { method: 'POST', body: fd });
       state.lastImageJobId = res.id;
-      haptic('success'); toast('Nano Banana: генерация запущена');
+      const lbl = state.nanoTier === 'seedream' ? 'Seedream' : 'Nano Banana';
+      haptic('success'); toast(`${lbl}: генерация запущена`);
       await refreshAll(); startPolling();
-    } catch (err) { haptic('error'); toast(err.message, 3600); }
+    } catch (err) { haptic('error'); toast(humanizeError(err.message), 4000); }
     finally { btn.disabled = false; }
   }
 
@@ -4800,7 +4803,8 @@
       if ($('stUpBtn')) $('stUpBtn').addEventListener('click', () => triggerUpscale(item.id, '2160p', $('stUpBtn')));
       $('stCopyBtn').addEventListener('click', () => copyText(item.prompt || ''));
     } else {
-      badges.innerHTML = `<span class="mbadge banana">Nano Banana ${item.tier === 'pro' ? 'Pro' : 'Flash'}</span><span class="mbadge">${esc(item.resolution || '1K')}</span>`;
+      const imgLbl = (item.tier === 'seedream' || item.provider === 'prorouter') ? 'Seedream' : `Nano Banana ${item.tier === 'pro' ? 'Pro' : 'Flash'}`;
+      badges.innerHTML = `<span class="mbadge banana">${imgLbl}</span><span class="mbadge">${esc(item.resolution || '2K')}</span>`;
       vers.innerHTML = '';
       screen.innerHTML = `<img src="${esc(item.image_url)}" alt="" style="cursor:zoom-in">`;
       screen.querySelector('img').addEventListener('click', () => openLightbox(item._key));
@@ -4850,7 +4854,7 @@
       const doneUps = isVid ? (item.upscales || []).filter((u) => u.status === 'done') : [];
       const bestUp = doneUps[0] || null;
       const engCls = isVid ? (item.engine || 'happywan') : 'banana';
-      const engName = isVid ? (ENGINE_LABELS[engCls] || engCls) : `Banana ${item.tier === 'pro' ? 'Pro' : 'Flash'}`;
+      const engName = isVid ? (ENGINE_LABELS[engCls] || engCls) : ((item.tier === 'seedream' || item.provider === 'prorouter') ? 'Seedream' : `Banana ${item.tier === 'pro' ? 'Pro' : 'Flash'}`);
 
       let stageHTML = '';
       if (item.status === 'done') stageHTML = isVid ? `<video src="${esc(item.video_url)}" muted playsinline preload="metadata"></video>` : `<img src="${esc(item.image_url)}" loading="lazy" alt="">`;
@@ -5032,7 +5036,8 @@
       $('lbV2vBtn').addEventListener('click', () => { closeLightbox(); sendVideoToV2V(item); });
       $('lbCopyBtn').addEventListener('click', () => copyText(item.prompt || ''));
     } else {
-      badges.innerHTML = `<span class="mbadge banana">Nano Banana ${item.tier === 'pro' ? 'Pro' : 'Flash'}</span><span class="mbadge">${esc(item.resolution || '1K')}</span>`;
+      const imgLbl = (item.tier === 'seedream' || item.provider === 'prorouter') ? 'Seedream' : `Nano Banana ${item.tier === 'pro' ? 'Pro' : 'Flash'}`;
+      badges.innerHTML = `<span class="mbadge banana">${imgLbl}</span><span class="mbadge">${esc(item.resolution || '2K')}</span>`;
       vers.innerHTML = ''; stage.innerHTML = `<img src="${esc(item.image_url)}" alt="">`;
       actions.innerHTML = `<button type="button" class="btn-primary tinted" id="lbToVidBtn" style="margin-top:0">${ICO.film} Оживить в видео</button><div style="display:flex;gap:6px">${dlBtn(item.download_url, `lilmonako_img_${item.id.slice(0, 8)}.png`, 'Скачать файл', 'btn-xs accent', 'image', item.id)}${tgSendBtn('image', item.id, 'В Telegram', 'btn-xs')}</div><button type="button" class="btn-xs" id="lbCopyBtn" style="justify-content:center;padding:8px">${ICO.copy} Промпт</button>`;
       $('lbToVidBtn').addEventListener('click', () => { closeLightbox(); sendImageToVideo(item); });
@@ -5444,7 +5449,12 @@
     qsa('#resPills .seg-pill').forEach((p) => p.addEventListener('click', () => { state.videoRes = p.dataset.res; qsa('#resPills .seg-pill').forEach((x) => x.classList.toggle('active', x === p)); updateVideoPrice(); }));
     qsa('#videoRatioPills .ratio-btn').forEach((b) => b.addEventListener('click', () => { state.videoRatio = b.dataset.vratio; qsa('#videoRatioPills .ratio-btn').forEach((x) => x.classList.toggle('active', x === b)); }));
     $('startVideoBtn').addEventListener('click', submitVideo);
-    qsa('#nanoTierPills .seg-pill').forEach((p) => p.addEventListener('click', () => { state.nanoTier = p.dataset.tier; qsa('#nanoTierPills .seg-pill').forEach((x) => x.classList.toggle('active', x === p)); updateNanoPrice(); }));
+    qsa('#nanoTierPills .seg-pill').forEach((p) => p.addEventListener('click', () => {
+      state.nanoTier = p.dataset.tier;
+      qsa('#nanoTierPills .seg-pill').forEach((x) => x.classList.toggle('active', x === p));
+      if ($('nanoProvider')) $('nanoProvider').value = state.nanoTier === 'seedream' ? 'prorouter' : 'auto';
+      updateNanoPrice();
+    }));
     qsa('#nanoResPills .seg-pill').forEach((p) => p.addEventListener('click', () => { state.nanoRes = p.dataset.nres; qsa('#nanoResPills .seg-pill').forEach((x) => x.classList.toggle('active', x === p)); updateNanoPrice(); }));
     $('startImageBtn').addEventListener('click', submitImage);
 
