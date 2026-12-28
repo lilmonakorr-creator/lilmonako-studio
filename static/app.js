@@ -83,7 +83,7 @@
       prices: { '480P': 0.068, '720P': 0.14, '1080P': 0.28 },
       enabled: false,
       modes: [
-        { id: 'r2v', label: 'Референс → Видео', hint: 'До 50 фото + до 10 аудио (@Image1 / @Audio1)' },
+        { id: 'r2v', label: 'Референс → Видео', hint: 'До 50 фото + референс-видео (@Video1) + музыка (@Audio1)' },
         { id: 't2v', label: 'Текст → Видео', hint: 'Генерация с нуля по описанию' },
         { id: 'v2v_edit', label: 'Видео → Редакт', hint: 'Пересборка исходного видео' },
         { id: 'extend', label: 'Продление видео', hint: 'Продолжение загруженного клипа' },
@@ -993,6 +993,8 @@
     const multiSlot = $('multiPhotoSlot');
     const audioWrap = $('audioRefWrap');
     const titleEl = $('mediaCardTitle');
+    const srcTitleEl = $('srcVideoTitle');
+    const srcHintEl = $('srcVideoHint');
     const ctaText = $('startVideoText');
 
     if (gm === 't2v') { mediaCard.style.display = 'none'; ctaText.textContent = 'Создать видео по тексту'; return; }
@@ -1003,16 +1005,22 @@
       ctaText.textContent = 'Анимировать кадр';
     } else if (gm === 'v2v_edit') {
       titleEl.textContent = eng === 'kling' ? 'Видео для Kling O1 Edit + референс-фото' : 'Исходное видео для редактирования';
+      if (srcTitleEl) srcTitleEl.textContent = 'Исходное видео (MP4 / MOV)';
+      if (srcHintEl) srcHintEl.textContent = 'Загрузи с ПК / телефона или нажми «V2V» в галерее';
       srcSlot.style.display = ''; dualSlot.style.display = 'none'; multiSlot.style.display = ''; audioWrap.style.display = 'none';
       ctaText.textContent = 'Редактировать видео';
     } else if (gm === 'extend') {
       titleEl.textContent = 'Исходное видео для продления';
+      if (srcTitleEl) srcTitleEl.textContent = 'Исходное видео для продления (MP4 / MOV)';
+      if (srcHintEl) srcHintEl.textContent = 'Модель продолжит сцену после финала этого клипа';
       srcSlot.style.display = ''; dualSlot.style.display = 'none'; multiSlot.style.display = 'none'; audioWrap.style.display = 'none';
       ctaText.textContent = 'Продлить видео';
     } else {
-      if (eng === 'seedance') { titleEl.textContent = 'Мульти-референсы (@Image1 · видео · @Audio1)'; srcSlot.style.display = ''; dualSlot.style.display = 'none'; multiSlot.style.display = ''; audioWrap.style.display = ''; }
+      if (srcTitleEl) srcTitleEl.textContent = 'Референс-видео (MP4 / MOV, опц.)';
+      if (srcHintEl) srcHintEl.textContent = 'Движение, камера или персонаж · клик @Video1 вставит в промпт';
+      if (eng === 'seedance') { titleEl.textContent = 'Мульти-референсы (@Image1 · @Video1 · @Audio1)'; srcSlot.style.display = ''; dualSlot.style.display = 'none'; multiSlot.style.display = ''; audioWrap.style.display = ''; }
       else if (eng === 'kling') { titleEl.textContent = 'Видео + референс-фото (Kling O1 Reference)'; srcSlot.style.display = ''; dualSlot.style.display = 'none'; multiSlot.style.display = ''; audioWrap.style.display = 'none'; }
-      else { titleEl.textContent = 'Референс-фото и музыка'; srcSlot.style.display = 'none'; dualSlot.style.display = 'none'; multiSlot.style.display = ''; audioWrap.style.display = ''; }
+      else { titleEl.textContent = 'Мульти-референсы (@Image1 · @Video1 · @Audio1)'; srcSlot.style.display = ''; dualSlot.style.display = 'none'; multiSlot.style.display = ''; audioWrap.style.display = ''; }
       ctaText.textContent = 'Создать видео';
     }
   }

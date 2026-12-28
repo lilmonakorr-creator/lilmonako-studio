@@ -41,6 +41,7 @@ from fastapi import (
     Header,
     HTTPException,
     Query,
+    Request,
     Response,
     UploadFile,
 )
@@ -126,6 +127,15 @@ PUBLIC_URL = (
         if os.getenv("RAILWAY_PUBLIC_DOMAIN") else "")
     or "http://localhost:8000"
 )
+_RUNTIME_PUBLIC_URL = ""
+
+
+def get_effective_public_url() -> str:
+    if PUBLIC_URL.startswith("https://"):
+        return PUBLIC_URL
+    if _RUNTIME_PUBLIC_URL.startswith("https://"):
+        return _RUNTIME_PUBLIC_URL
+    return PUBLIC_URL
 
 ALLOWED_IDS = {
     int(x.strip())
@@ -186,7 +196,7 @@ VIDEO_ENGINES = {
         "max_audios": 10,
         "prices": {"480P": 0.068, "720P": 0.14, "1080P": 0.28},
         "modes": [
-            {"id": "r2v", "label": "Референс → Видео", "hint": "До 50 фото + до 10 аудио (@Image1 / @Audio1)"},
+            {"id": "r2v", "label": "Референс → Видео", "hint": "До 50 фото + референс-видео (@Video1) + музыка (@Audio1)"},
             {"id": "t2v", "label": "Текст → Видео", "hint": "Генерация с нуля по описанию"},
             {"id": "v2v_edit", "label": "Видео → Редакт", "hint": "Пересборка исходного видео"},
             {"id": "extend", "label": "Продление видео", "hint": "Продолжение загруженного клипа"},
@@ -1307,6 +1317,40 @@ async def normalize_audio_for_happywan(src: Path) -> Path:
         return src
     out_mp3 = src.with_name(src.stem + "_hw.mp3")
     result = await asyncio.to_thread(_convert_audio_sync, src, out_mp3, MAX_AUDIO_SECONDS)
+    if result != src:
+        src.unlink(missing_ok=True)
+    return result
+
+
+def _convert_video_for_hw_sync(src: Path, out_mp4: Path, max_sec: int = 45) -> Path:
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return src
+    cmd = [
+        ffmpeg, "-y", "-v", "error",
+        "-i", str(src),
+        "-t", str(max_sec),
+        "-vf", "scale='min(1280,iw)':-2:force_original_aspect_ratio=decrease,pad=ceil(iw/2)*2:ceil(ih/2)*2",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "23", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "128k",
+        "-movflags", "+faststart",
+        str(out_mp4),
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+    if res.returncode == 0 and out_mp4.is_file() and out_mp4.stat().st_size > 1024:
+        return out_mp4
+    return src
+
+
+async def normalize_video_for_happywan(src: Path) -> Path:
+    suffix = src.suffix.lower()
+    size = src.stat().st_size
+    needs_convert = (suffix != ".mp4") or (size > 20 * 1024 * 1024)
+    if not needs_convert:
+        return src
+    out_mp4 = src.with_name(src.stem + "_hw.mp4")
+    async with _FFMPEG_SEM:
+        result = await asyncio.to_thread(_convert_video_for_hw_sync, src, out_mp4, MAX_DURATION)
     if result != src:
         src.unlink(missing_ok=True)
     return result
@@ -2570,6 +2614,48 @@ def load_media_b64(job_id: str) -> list[dict]:
     return media
 
 
+async def _build_prorouter_media(client: httpx.AsyncClient, job_id: str) -> list[dict]:
+    images, end_img, audios, src_vid = load_job_media_paths(job_id)
+    pub_base = get_effective_public_url()
+    is_public_https = pub_base.startswith("https://")
+    media: list[dict] = []
+
+    def _signed_public_url(path: Path) -> str:
+        tok = sign_media("ref", f"{job_id}/{path.name}", 0, ttl=7200)
+        return f"{pub_base}/api/public-ref/{job_id}/{path.name}?token={tok}"
+
+    if src_vid:
+        if is_public_https:
+            vid_url = _signed_public_url(src_vid)
+        elif get_fal_key():
+            vid_url = await fal_upload_file(client, src_vid, "video/mp4")
+        else:
+            raise RuntimeError(
+                "Референс-видео в HappyWan через ProRouter требует публичный HTTPS-адрес сервера "
+                "(на Railway работает автоматически; локально задай PUBLIC_URL=https://...)."
+            )
+        media.append({"type": "reference_video", "url": vid_url})
+
+    for path in images + ([end_img] if end_img else []):
+        if is_public_https:
+            img_url = _signed_public_url(path)
+        else:
+            encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+            img_url = f"data:{guess_image_mime(path)};base64,{encoded}"
+        media.append({"type": "reference_image", "url": img_url})
+
+    for path in audios:
+        if is_public_https:
+            aud_url = _signed_public_url(path)
+        else:
+            encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+            mime = "audio/wav" if path.suffix.lower() == ".wav" else "audio/mpeg"
+            aud_url = f"data:{mime};base64,{encoded}"
+        media.append({"type": "reference_audio", "url": aud_url})
+
+    return media
+
+
 async def _run_happywan_prorouter(job: dict, pr_key: str) -> bytes:
     job_id = job["id"]
     task_id = job.get("provider_task_id")
@@ -2579,7 +2665,7 @@ async def _run_happywan_prorouter(job: dict, pr_key: str) -> bytes:
 
     async with httpx.AsyncClient(timeout=300) as client:
         if not task_id:
-            media = load_media_b64(job_id)
+            media = await _build_prorouter_media(client, job_id)
             if gen_mode == "v2v_edit":
                 ref_type = "edit"
                 ratio_val = "adaptive"
@@ -2608,7 +2694,7 @@ async def _run_happywan_prorouter(job: dict, pr_key: str) -> bytes:
                 "reference_task_type": ref_type,
             }
             if media:
-                payload["media"] = media
+                payload["input"] = {"media": media}
 
             r = await client.post(
                 f"{PROROUTER_BASE_URL}/v1/videos",
@@ -4109,8 +4195,33 @@ def resolve_source_video(uid: int, job_id: str) -> Path | None:
     return None
 
 
+@app.api_route("/api/public-ref/{job_id}/{filename}", methods=["GET", "HEAD"])
+async def serve_public_ref(job_id: str, filename: str, token: str = Query("")):
+    if Path(job_id).name != job_id or Path(filename).name != filename:
+        raise HTTPException(400, "Invalid path")
+    check_media_token("ref", f"{job_id}/{filename}", 0, token)
+    path = (UPLOAD_DIR / job_id / filename).resolve()
+    if not path.is_file() or UPLOAD_DIR not in path.parents:
+        raise HTTPException(404, "Media not found")
+    ext = path.suffix.lower()
+    mime = {
+        ".mp4": "video/mp4",
+        ".mov": "video/quicktime",
+        ".webm": "video/webm",
+        ".mp3": "audio/mpeg",
+        ".wav": "audio/wav",
+        ".m4a": "audio/mp4",
+        ".png": "image/png",
+        ".webp": "image/webp",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+    }.get(ext, "application/octet-stream")
+    return FileResponse(path, media_type=mime)
+
+
 @app.post("/api/tasks", status_code=202)
 async def create_task(
+    request: Request,
     user: dict = Depends(current_user),
     prompt: str = Form(""),
     engine: str = Form("happywan"),
@@ -4129,6 +4240,12 @@ async def create_task(
     source_video: UploadFile | None = File(default=None),
     audios: list[UploadFile] = File(default=[]),
 ):
+    global _RUNTIME_PUBLIC_URL
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "").split(",")[0].strip().lower()
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()
+    if proto == "https" and host and not host.startswith("localhost") and not host.startswith("127."):
+        _RUNTIME_PUBLIC_URL = f"https://{host}"
+
     uid = int(user["id"])
     prompt = prompt.strip()
     engine = (engine or "happywan").strip().lower()
@@ -4217,6 +4334,11 @@ async def create_task(
             except Exception as exc:
                 dest.unlink(missing_ok=True)
                 raise HTTPException(400, str(exc))
+        elif kind == "video" and engine == "happywan":
+            try:
+                dest = await normalize_video_for_happywan(dest)
+            except Exception:
+                pass
         saved.append(dest)
         return dest
 
