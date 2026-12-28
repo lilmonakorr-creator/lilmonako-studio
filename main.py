@@ -2337,18 +2337,64 @@ def _stitch_videos_sync(
 
 # ---------------------------------------------------------------- уведомления Telegram
 
+def _extract_tg_thumb_sync(video_file: Path) -> bytes | None:
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return None
+    tmp_jpg = video_file.with_suffix(".tgthumb.jpg")
+    try:
+        cmd = [
+            ffmpeg, "-y", "-v", "error",
+            "-ss", "0.2", "-i", str(video_file),
+            "-frames:v", "1",
+            "-vf", "scale='min(320,iw)':'min(320,ih)':force_original_aspect_ratio=decrease",
+            "-q:v", "5",
+            str(tmp_jpg),
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+        if res.returncode != 0 or not tmp_jpg.is_file() or tmp_jpg.stat().st_size == 0:
+            # Fallback to frame 0 for ultra-short clips
+            cmd[5] = "0"
+            subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+        if tmp_jpg.is_file() and 0 < tmp_jpg.stat().st_size <= 200 * 1024:
+            return tmp_jpg.read_bytes()
+    except Exception:
+        pass
+    finally:
+        tmp_jpg.unlink(missing_ok=True)
+    return None
+
+
 async def notify_video(chat_id: int, video_file: Path, caption: str) -> None:
     if bot_instance is None:
         return
     try:
         size = video_file.stat().st_size
-        if size > 45 * 1024 * 1024:
+        if size > 48 * 1024 * 1024:
+            await bot_instance.send_message(
+                chat_id=chat_id,
+                text=f"{caption[:600]}\n\nФайл весит {size // (1024 * 1024)} МБ (больше лимита Telegram 50 МБ) — скачай его напрямую в студии.",
+            )
             return
-        await bot_instance.send_video(
-            chat_id=chat_id,
-            video=BufferedInputFile(video_file.read_bytes(), filename=video_file.name),
-            caption=caption[:1000],
-        )
+        w, h = await asyncio.to_thread(probe_video_dimensions, video_file)
+        dur_f = await asyncio.to_thread(probe_media_duration, video_file)
+        thumb_bytes = await asyncio.to_thread(_extract_tg_thumb_sync, video_file)
+
+        kwargs: dict = {
+            "chat_id": chat_id,
+            "video": BufferedInputFile(video_file.read_bytes(), filename=video_file.name),
+            "caption": caption[:1000],
+            "supports_streaming": True,
+        }
+        if w > 0 and h > 0:
+            kwargs["width"] = int(w)
+            kwargs["height"] = int(h)
+        if dur_f and dur_f > 0:
+            kwargs["duration"] = max(1, int(round(dur_f)))
+        if thumb_bytes:
+            kwargs["thumbnail"] = BufferedInputFile(thumb_bytes, filename="thumb.jpg")
+
+        await bot_instance.send_video(**kwargs)
     except Exception as exc:
         print("telegram send_video failed:", exc)
 
@@ -4592,7 +4638,7 @@ async def send_media_to_telegram(body: SendTelegramBody, user: dict = Depends(cu
         path = IMAGE_DIR / r["image_file"]
         if not path.is_file():
             raise HTTPException(404, "Файл отсутствует")
-        await notify_image(uid, path, f"Nano Banana · {(r['prompt'] or '')[:140]}")
+        await notify_image(uid, path, f"Lilmonako · {(r['prompt'] or '')[:140]}")
         return {"ok": True, "message": "Отправлено в чат Telegram"}
 
     with db() as c:
