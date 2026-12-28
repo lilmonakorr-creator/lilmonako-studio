@@ -3156,6 +3156,28 @@ def _seedream_size_for_ratio(aspect_ratio: str, resolution: str) -> str:
     return f"{w}x{h}"
 
 
+def _encode_seedream_ref(p: Path) -> str:
+    """Encode reference image as data URI; gently compress huge files so multi-ref JSON stays fast."""
+    raw = p.read_bytes()
+    mime = guess_image_mime(p)
+    if len(raw) > 1_200_000:
+        try:
+            import io
+            from PIL import Image
+
+            with Image.open(io.BytesIO(raw)) as im:
+                im = im.convert("RGB")
+                if max(im.size) > 1600:
+                    im.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
+                buf = io.BytesIO()
+                im.save(buf, format="JPEG", quality=90, optimize=True)
+                raw = buf.getvalue()
+                mime = "image/jpeg"
+        except Exception:
+            pass
+    return f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
+
+
 async def generate_seedream_prorouter(
     client: httpx.AsyncClient,
     prompt: str,
@@ -3169,32 +3191,43 @@ async def generate_seedream_prorouter(
 
     model_id = await _resolve_prorouter_seedream_model(client, pr_key)
     valid_refs = [p for p in ref_paths if p.is_file()]
+    size_val = _seedream_size_for_ratio(aspect_ratio, resolution)
     payload: dict = {
         "model": model_id,
         "prompt": prompt,
-        "size": _seedream_size_for_ratio(aspect_ratio, resolution),
-        "output_format": "png",
-        "response_format": "b64_json",
-        "watermark": False,
+        "size": size_val,
     }
     if valid_refs:
-        encoded_refs = [
-            f"data:{guess_image_mime(p)};base64,{base64.b64encode(p.read_bytes()).decode('ascii')}"
-            for p in valid_refs[:6]
-        ]
+        encoded_refs = [_encode_seedream_ref(p) for p in valid_refs[:6]]
         payload["image"] = encoded_refs[0] if len(encoded_refs) == 1 else encoded_refs
 
     headers = {"Authorization": f"Bearer {pr_key}", "Content-Type": "application/json"}
-    r = await client.post(f"{PROROUTER_BASE_URL}/v3/images/generations", headers=headers, json=payload)
-    if r.status_code == 404:
-        r = await client.post(f"{PROROUTER_BASE_URL}/v1/images/generations", headers=headers, json=payload)
+    r = await client.post(
+        f"{PROROUTER_BASE_URL}/v1/images/generations",
+        headers=headers,
+        json=payload,
+        timeout=180,
+    )
+    if r.status_code >= 400 and size_val != "2K":
+        # Retry with generic 2K if an exotic aspect ratio WxH is rejected
+        retry_payload = dict(payload, size="2K")
+        r2 = await client.post(
+            f"{PROROUTER_BASE_URL}/v1/images/generations",
+            headers=headers,
+            json=retry_payload,
+            timeout=180,
+        )
+        if r2.status_code < 400:
+            r = r2
     if r.status_code >= 400:
         raise RuntimeError(f"ProRouter Seedream {r.status_code}: {r.text[:400]}")
 
     body = r.json() or {}
     item = (body.get("data") or [{}])[0]
     if item.get("b64_json"):
-        return base64.b64decode(item["b64_json"]), "image/png", model_id, ""
+        raw = base64.b64decode(item["b64_json"])
+        mime = "image/jpeg" if raw[:3] == b"\xff\xd8\xff" else "image/png"
+        return raw, mime, model_id, ""
     if item.get("url"):
         ir = await client.get(item["url"], timeout=180)
         ir.raise_for_status()
