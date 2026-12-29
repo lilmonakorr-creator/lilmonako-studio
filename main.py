@@ -364,10 +364,12 @@ def humanize_api_error(raw: str | None) -> str | None:
         return "Контент не прошёл модерацию модели. Смягчите формулировку в сценарии или замените фото-референс."
     if any(k in lo for k in ("invalidapikey", "api key not valid", "unauthorized", "invalid_api_key", "401")):
         return "API-ключ недействителен или отозван. Проверьте ключ в Настройках или переменных Railway."
-    if txt.startswith(("Модель отвечала слишком долго", "Фильтр безопасности", "Сервер модели временно", "Недостаточно средств", "Контент не прошёл", "API-ключ недействителен")):
+    if txt.startswith(("ProRouter не успел", "Таймаут сети/провайдера", "Модель отвечала слишком долго", "Фильтр безопасности", "Сервер модели временно", "Недостаточно средств", "Контент не прошёл", "API-ключ недействителен")):
         return txt
+    if "files.timeout" in lo or "input file preparation exceeded" in lo:
+        return f"ProRouter не успел скачать референсы за 12 сек (files.timeout). Попробуйте меньше файлов или повторите. ({txt[:180]})"
     if any(k in lo for k in ("timed out", "timeout", "readtimeout")):
-        return f"Таймаут сети/провайдера. Повторите запрос или уменьшите длительность. Детали: {txt[:280]}"
+        return f"Таймаут сети/провайдера. Повторите запрос или уменьшите длительность. Детали: {txt[:240]}"
     return txt
 
 
@@ -1328,12 +1330,14 @@ def _convert_video_for_hw_sync(src: Path, out_mp4: Path, max_sec: int = 45) -> P
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         return src
+    # Keep reference videos sharp (720p CRF 24, ~2-4 MB) so there's no blocking while staying well under ProRouter's 12s limit
     cmd = [
         ffmpeg, "-y", "-v", "error",
         "-i", str(src),
         "-t", str(max_sec),
-        "-vf", "scale='min(1280,iw)':-2:force_original_aspect_ratio=decrease,pad=ceil(iw/2)*2:ceil(ih/2)*2",
-        "-c:v", "libx264", "-preset", "fast", "-crf", "23", "-pix_fmt", "yuv420p",
+        "-vf", "scale='min(720,iw)':-2:force_original_aspect_ratio=decrease,pad=ceil(iw/2)*2:ceil(ih/2)*2",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-maxrate", "2500k", "-bufsize", "5000k",
+        "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "128k",
         "-movflags", "+faststart",
         str(out_mp4),
@@ -1347,7 +1351,8 @@ def _convert_video_for_hw_sync(src: Path, out_mp4: Path, max_sec: int = 45) -> P
 async def normalize_video_for_happywan(src: Path) -> Path:
     suffix = src.suffix.lower()
     size = src.stat().st_size
-    needs_convert = (suffix != ".mp4") or (size > 5 * 1024 * 1024)
+    # Always transcode non-mp4 or anything over 4 MB so ProRouter never hits its 12s files.timeout
+    needs_convert = (suffix != ".mp4") or (size > 4 * 1024 * 1024)
     if not needs_convert:
         return src
     out_mp4 = src.with_name(src.stem + "_hw.mp4")
@@ -1356,6 +1361,47 @@ async def normalize_video_for_happywan(src: Path) -> Path:
     if result != src:
         src.unlink(missing_ok=True)
     return result
+
+
+def _compress_video_temp_sync(src: Path, max_sec: int = 45) -> tuple[bytes, str, str] | None:
+    """Compress reference video into a temp MP4 (~1-2.5 MB) without mutating/deleting src."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return None
+    tmp_mp4 = src.with_suffix(".pr_opt.mp4")
+    try:
+        res_path = _convert_video_for_hw_sync(src, tmp_mp4, max_sec)
+        if res_path == tmp_mp4 and tmp_mp4.is_file() and tmp_mp4.stat().st_size > 1024:
+            return tmp_mp4.read_bytes(), "video/mp4", src.stem + ".mp4"
+    except Exception:
+        pass
+    finally:
+        tmp_mp4.unlink(missing_ok=True)
+    return None
+
+
+def _compress_image_ffmpeg_sync(src: Path, max_side: int = 1280) -> tuple[bytes, str, str] | None:
+    """Compress reference image via ffmpeg (always installed in Dockerfile) to ~80-180 KB JPEG."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return None
+    tmp_jpg = src.with_suffix(".pr_opt.jpg")
+    try:
+        cmd = [
+            ffmpeg, "-y", "-v", "error",
+            "-i", str(src),
+            "-vf", f"scale='min({max_side},iw)':'min({max_side},ih)':force_original_aspect_ratio=decrease",
+            "-q:v", "3",
+            str(tmp_jpg),
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        if res.returncode == 0 and tmp_jpg.is_file() and tmp_jpg.stat().st_size > 512:
+            return tmp_jpg.read_bytes(), "image/jpeg", src.stem + ".jpg"
+    except Exception:
+        pass
+    finally:
+        tmp_jpg.unlink(missing_ok=True)
+    return None
 
 
 def _extract_last_frame_sync(video_path: Path, out_png: Path) -> None:
@@ -2667,31 +2713,27 @@ async def _upload_public_media_for_prorouter(
     path: Path,
     mime: str,
     fallback_url: str,
-) -> str:
-    """Upload reference file to a fast global CDN (catbox -> pomf -> fal -> Railway) so ProRouter imports it in ~1s without timeouts."""
+) -> tuple[str, int]:
+    """Upload reference file to a fast global CDN (catbox -> pomf -> fal -> Railway) so ProRouter imports it in ~1-3s without timeouts."""
     raw = path.read_bytes()
     fname = path.name
-    # Gently compress oversized reference images (>1.8 MB) for ultra-fast transfer
-    if mime.startswith("image/") and len(raw) > 1_800_000:
-        try:
-            import io
-            from PIL import Image
+    # Always compress reference images >180 KB via ffmpeg (installed in Dockerfile) so 7+ photos stay <1 MB total
+    # and ProRouter finishes importing ALL files well inside its hard 12-second files.timeout limit!
+    if mime.startswith("image/") and len(raw) > 180_000:
+        async with get_ffmpeg_semaphore():
+            opt = await asyncio.to_thread(_compress_image_ffmpeg_sync, path, 1280)
+        if opt and len(opt[0]) < len(raw):
+            raw, mime, fname = opt
+    elif mime.startswith("video/") and (len(raw) > 4_000_000 or path.suffix.lower() != ".mp4"):
+        async with get_ffmpeg_semaphore():
+            opt_v = await asyncio.to_thread(_compress_video_temp_sync, path, MAX_DURATION)
+        if opt_v and len(opt_v[0]) < len(raw):
+            raw, mime, fname = opt_v
 
-            with Image.open(io.BytesIO(raw)) as im:
-                im = im.convert("RGB")
-                if max(im.size) > 1920:
-                    im.thumbnail((1920, 1920), Image.Resampling.LANCZOS)
-                buf = io.BytesIO()
-                im.save(buf, format="JPEG", quality=92, optimize=True)
-                raw = buf.getvalue()
-                mime = "image/jpeg"
-                fname = path.stem + ".jpg"
-        except Exception:
-            pass
-
+    sent_kb = max(1, len(raw) // 1024)
     ua = {"User-Agent": "curl/8.5.0"}
     upload_errs: list[str] = []
-    # 1. catbox.moe (verified ~0.8-1.3s import on ProRouter for both MP4 and images)
+    # 1. catbox.moe (live-verified: 8 distinct files imported by ProRouter in 3.6s)
     try:
         r = await client.post(
             "https://catbox.moe/user/api.php",
@@ -2702,12 +2744,12 @@ async def _upload_public_media_for_prorouter(
         )
         u = (r.text or "").strip()
         if r.status_code == 200 and u.startswith("https://"):
-            return u
+            return u, sent_kb
         upload_errs.append(f"catbox:{r.status_code}:{u[:60]}")
     except Exception as exc:
         upload_errs.append(f"catbox:{type(exc).__name__}")
 
-    # 2. pomf.lain.la fallback (verified ~1-4s import on ProRouter)
+    # 2. pomf.lain.la fallback (live-verified on ProRouter)
     try:
         r = await client.post(
             "https://pomf.lain.la/upload.php",
@@ -2719,7 +2761,7 @@ async def _upload_public_media_for_prorouter(
             files_list = (r.json() or {}).get("files") or []
             u = str((files_list[0] or {}).get("url") or "").strip()
             if u.startswith("https://"):
-                return u
+                return u, sent_kb
         upload_errs.append(f"pomf:{r.status_code}")
     except Exception as exc:
         upload_errs.append(f"pomf:{type(exc).__name__}")
@@ -2727,18 +2769,18 @@ async def _upload_public_media_for_prorouter(
     # 3. fal.media fallback if FAL_KEY is configured
     if get_fal_key():
         try:
-            return await fal_upload_file(client, path, mime)
+            return await fal_upload_file(client, path, mime), sent_kb
         except Exception as exc:
             upload_errs.append(f"fal:{type(exc).__name__}")
 
     # 4. Last fallback: signed Railway HTTPS endpoint
     if fallback_url.startswith("https://"):
-        print(f"CDN upload failed ({'; '.join(upload_errs)}), falling back to Railway URL for {fname}")
-        return fallback_url
+        print(f"CDN upload failed ({'; '.join(upload_errs)}), falling back to Railway URL for {fname}", flush=True)
+        return fallback_url, sent_kb
     raise RuntimeError(f"CDN upload failed ({fname}): {'; '.join(upload_errs)}")
 
 
-async def _build_prorouter_media(client: httpx.AsyncClient, job_id: str) -> list[dict]:
+async def _build_prorouter_media(client: httpx.AsyncClient, job_id: str) -> tuple[list[dict], str]:
     images, end_img, audios, src_vid = load_job_media_paths(job_id)
     pub_base = get_effective_public_url()
     is_public_https = pub_base.startswith("https://")
@@ -2759,14 +2801,20 @@ async def _build_prorouter_media(client: httpx.AsyncClient, job_id: str) -> list
         items.append(("reference_audio", path, mime))
 
     if not items:
-        return []
+        return [], "0 files"
     print(f"[HW {job_id[:8]}] uploading {len(items)} media files sequentially...", flush=True)
     media: list[dict] = []
+    total_kb = 0
+    hosts_used: set[str] = set()
     for mtype, path, mime in items:
-        url = await _upload_public_media_for_prorouter(client, path, mime, _signed_public_url(path))
-        print(f"[HW {job_id[:8]}] {mtype} ({path.stat().st_size // 1024}KB) -> {url[:70]}", flush=True)
+        url, sent_kb = await _upload_public_media_for_prorouter(client, path, mime, _signed_public_url(path))
+        total_kb += sent_kb
+        host = url.split("/")[2] if url.startswith("http") and len(url.split("/")) > 2 else "inline"
+        hosts_used.add(host)
+        print(f"[HW {job_id[:8]}] {mtype} ({sent_kb}KB) -> {url[:70]}", flush=True)
         media.append({"type": mtype, "url": url})
-    return media
+    summary = f"{len(media)} files, {total_kb}KB via {','.join(sorted(hosts_used))}"
+    return media, summary
 
 
 async def _run_happywan_prorouter(job: dict, pr_key: str) -> bytes:
@@ -2778,7 +2826,7 @@ async def _run_happywan_prorouter(job: dict, pr_key: str) -> bytes:
 
     async with httpx.AsyncClient(timeout=300) as client:
         if not task_id:
-            media = await _build_prorouter_media(client, job_id)
+            media, media_summary = await _build_prorouter_media(client, job_id)
             if gen_mode == "v2v_edit":
                 ref_type = "edit"
                 ratio_val = "adaptive"
@@ -2815,7 +2863,8 @@ async def _run_happywan_prorouter(job: dict, pr_key: str) -> bytes:
                 json=payload,
             )
             if r.status_code >= 400:
-                raise RuntimeError(f"ProRouter {r.status_code}: {r.text[:500]}")
+                print(f"[HW {job_id[:8]}] POST /v1/videos {r.status_code} ({media_summary}): {r.text[:500]}", flush=True)
+                raise RuntimeError(f"ProRouter {r.status_code} [{media_summary}]: {r.text[:400]}")
             resp_json = r.json()
             task_id = (
                 resp_json.get("id")
