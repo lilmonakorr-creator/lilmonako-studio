@@ -365,7 +365,7 @@ def humanize_api_error(raw: str | None) -> str | None:
     if any(k in lo for k in ("invalidapikey", "api key not valid", "unauthorized", "invalid_api_key", "401")):
         return "API-ключ недействителен или отозван. Проверьте ключ в Настройках или переменных Railway."
     if any(k in lo for k in ("timed out", "timeout", "readtimeout")):
-        return "Модель отвечала слишком долго (таймаут). Повторите запрос или уменьшите длительность."
+        return f"Модель отвечала слишком долго (таймаут). Повторите запрос или уменьшите длительность. ({txt[:180]})"
     return txt
 
 
@@ -1349,7 +1349,7 @@ async def normalize_video_for_happywan(src: Path) -> Path:
     if not needs_convert:
         return src
     out_mp4 = src.with_name(src.stem + "_hw.mp4")
-    async with _FFMPEG_SEM:
+    async with get_ffmpeg_semaphore():
         result = await asyncio.to_thread(_convert_video_for_hw_sync, src, out_mp4, MAX_DURATION)
     if result != src:
         src.unlink(missing_ok=True)
@@ -2683,21 +2683,14 @@ async def _build_prorouter_media(client: httpx.AsyncClient, job_id: str) -> list
         media.append({"type": "reference_video", "url": vid_url})
 
     for path in images + ([end_img] if end_img else []):
-        if is_public_https:
-            img_url = _signed_public_url(path)
-        else:
-            encoded = base64.b64encode(path.read_bytes()).decode("ascii")
-            img_url = f"data:{guess_image_mime(path)};base64,{encoded}"
-        media.append({"type": "reference_image", "url": img_url})
+        # Send images inline as base64 data URI (faster & avoids ProRouter->Railway callback timeouts)
+        media.append({"type": "reference_image", "url": _encode_seedream_ref(path)})
 
     for path in audios:
-        if is_public_https:
-            aud_url = _signed_public_url(path)
-        else:
-            encoded = base64.b64encode(path.read_bytes()).decode("ascii")
-            mime = "audio/wav" if path.suffix.lower() == ".wav" else "audio/mpeg"
-            aud_url = f"data:{mime};base64,{encoded}"
-        media.append({"type": "reference_audio", "url": aud_url})
+        # Send audio inline as base64 data URI (accepted by ProRouter HappyWan without callback)
+        encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+        mime = "audio/wav" if path.suffix.lower() == ".wav" else "audio/mpeg"
+        media.append({"type": "reference_audio", "url": f"data:{mime};base64,{encoded}"})
 
     return media
 
