@@ -131,10 +131,10 @@ _RUNTIME_PUBLIC_URL = ""
 
 
 def get_effective_public_url() -> str:
-    if PUBLIC_URL.startswith("https://"):
-        return PUBLIC_URL
     if _RUNTIME_PUBLIC_URL.startswith("https://"):
         return _RUNTIME_PUBLIC_URL
+    if PUBLIC_URL.startswith("https://"):
+        return PUBLIC_URL
     return PUBLIC_URL
 
 ALLOWED_IDS = {
@@ -2683,14 +2683,25 @@ async def _build_prorouter_media(client: httpx.AsyncClient, job_id: str) -> list
         media.append({"type": "reference_video", "url": vid_url})
 
     for path in images + ([end_img] if end_img else []):
-        # Send images inline as base64 data URI (faster & avoids ProRouter->Railway callback timeouts)
-        media.append({"type": "reference_image", "url": _encode_seedream_ref(path)})
+        if is_public_https:
+            media.append({"type": "reference_image", "url": _signed_public_url(path)})
+        elif get_fal_key():
+            img_url = await fal_upload_file(client, path, guess_image_mime(path))
+            media.append({"type": "reference_image", "url": img_url})
+        else:
+            media.append({"type": "reference_image", "url": _encode_seedream_ref(path)})
 
     for path in audios:
-        # Send audio inline as base64 data URI (accepted by ProRouter HappyWan without callback)
-        encoded = base64.b64encode(path.read_bytes()).decode("ascii")
-        mime = "audio/wav" if path.suffix.lower() == ".wav" else "audio/mpeg"
-        media.append({"type": "reference_audio", "url": f"data:{mime};base64,{encoded}"})
+        if is_public_https:
+            media.append({"type": "reference_audio", "url": _signed_public_url(path)})
+        elif get_fal_key():
+            mime = "audio/wav" if path.suffix.lower() == ".wav" else "audio/mpeg"
+            aud_url = await fal_upload_file(client, path, mime)
+            media.append({"type": "reference_audio", "url": aud_url})
+        else:
+            encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+            mime = "audio/wav" if path.suffix.lower() == ".wav" else "audio/mpeg"
+            media.append({"type": "reference_audio", "url": f"data:{mime};base64,{encoded}"})
 
     return media
 
