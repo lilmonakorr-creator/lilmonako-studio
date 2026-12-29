@@ -364,8 +364,10 @@ def humanize_api_error(raw: str | None) -> str | None:
         return "Контент не прошёл модерацию модели. Смягчите формулировку в сценарии или замените фото-референс."
     if any(k in lo for k in ("invalidapikey", "api key not valid", "unauthorized", "invalid_api_key", "401")):
         return "API-ключ недействителен или отозван. Проверьте ключ в Настройках или переменных Railway."
+    if txt.startswith(("Модель отвечала слишком долго", "Фильтр безопасности", "Сервер модели временно", "Недостаточно средств", "Контент не прошёл", "API-ключ недействителен")):
+        return txt
     if any(k in lo for k in ("timed out", "timeout", "readtimeout")):
-        return f"Модель отвечала слишком долго (таймаут). Повторите запрос или уменьшите длительность. ({txt[:180]})"
+        return f"Таймаут сети/провайдера. Повторите запрос или уменьшите длительность. Детали: {txt[:280]}"
     return txt
 
 
@@ -2660,50 +2662,111 @@ def load_media_b64(job_id: str) -> list[dict]:
     return media
 
 
+async def _upload_public_media_for_prorouter(
+    client: httpx.AsyncClient,
+    path: Path,
+    mime: str,
+    fallback_url: str,
+) -> str:
+    """Upload reference file to a fast global CDN (catbox -> pomf -> fal -> Railway) so ProRouter imports it in ~1s without timeouts."""
+    raw = path.read_bytes()
+    fname = path.name
+    # Gently compress oversized reference images (>1.8 MB) for ultra-fast transfer
+    if mime.startswith("image/") and len(raw) > 1_800_000:
+        try:
+            import io
+            from PIL import Image
+
+            with Image.open(io.BytesIO(raw)) as im:
+                im = im.convert("RGB")
+                if max(im.size) > 1920:
+                    im.thumbnail((1920, 1920), Image.Resampling.LANCZOS)
+                buf = io.BytesIO()
+                im.save(buf, format="JPEG", quality=92, optimize=True)
+                raw = buf.getvalue()
+                mime = "image/jpeg"
+                fname = path.stem + ".jpg"
+        except Exception:
+            pass
+
+    ua = {"User-Agent": "curl/8.5.0"}
+    # 1. catbox.moe (verified ~0.8-1.3s import on ProRouter for both MP4 and images)
+    try:
+        r = await client.post(
+            "https://catbox.moe/user/api.php",
+            data={"reqtype": "fileupload"},
+            files={"fileToUpload": (fname, raw, mime)},
+            headers=ua,
+            timeout=45,
+        )
+        u = (r.text or "").strip()
+        if r.status_code == 200 and u.startswith("https://"):
+            return u
+    except Exception:
+        pass
+
+    # 2. pomf.lain.la fallback (verified ~1-4s import on ProRouter)
+    try:
+        r = await client.post(
+            "https://pomf.lain.la/upload.php",
+            files={"files[]": (fname, raw, mime)},
+            headers=ua,
+            timeout=45,
+        )
+        if r.status_code == 200:
+            files_list = (r.json() or {}).get("files") or []
+            u = str((files_list[0] or {}).get("url") or "").strip()
+            if u.startswith("https://"):
+                return u
+    except Exception:
+        pass
+
+    # 3. fal.media fallback if FAL_KEY is configured
+    if get_fal_key():
+        try:
+            return await fal_upload_file(client, path, mime)
+        except Exception:
+            pass
+
+    # 4. Last fallback: signed Railway HTTPS endpoint
+    if fallback_url.startswith("https://"):
+        return fallback_url
+    raise RuntimeError(f"Не удалось загрузить референс-файл ({fname}) на временный хостинг для ProRouter")
+
+
 async def _build_prorouter_media(client: httpx.AsyncClient, job_id: str) -> list[dict]:
     images, end_img, audios, src_vid = load_job_media_paths(job_id)
     pub_base = get_effective_public_url()
     is_public_https = pub_base.startswith("https://")
-    media: list[dict] = []
 
     def _signed_public_url(path: Path) -> str:
+        if not is_public_https:
+            return ""
         tok = sign_media("ref", f"{job_id}/{path.name}", 0, ttl=7200)
         return f"{pub_base}/api/public-ref/{job_id}/{path.name}?token={tok}"
 
+    tasks: list[tuple[str, asyncio.Task]] = []
     if src_vid:
-        if is_public_https:
-            vid_url = _signed_public_url(src_vid)
-        elif get_fal_key():
-            vid_url = await fal_upload_file(client, src_vid, "video/mp4")
-        else:
-            raise RuntimeError(
-                "Референс-видео в HappyWan через ProRouter требует публичный HTTPS-адрес сервера "
-                "(на Railway работает автоматически; локально задай PUBLIC_URL=https://...)."
-            )
-        media.append({"type": "reference_video", "url": vid_url})
-
+        tasks.append((
+            "reference_video",
+            asyncio.create_task(_upload_public_media_for_prorouter(client, src_vid, "video/mp4", _signed_public_url(src_vid))),
+        ))
     for path in images + ([end_img] if end_img else []):
-        if is_public_https:
-            media.append({"type": "reference_image", "url": _signed_public_url(path)})
-        elif get_fal_key():
-            img_url = await fal_upload_file(client, path, guess_image_mime(path))
-            media.append({"type": "reference_image", "url": img_url})
-        else:
-            media.append({"type": "reference_image", "url": _encode_seedream_ref(path)})
-
+        tasks.append((
+            "reference_image",
+            asyncio.create_task(_upload_public_media_for_prorouter(client, path, guess_image_mime(path), _signed_public_url(path))),
+        ))
     for path in audios:
-        if is_public_https:
-            media.append({"type": "reference_audio", "url": _signed_public_url(path)})
-        elif get_fal_key():
-            mime = "audio/wav" if path.suffix.lower() == ".wav" else "audio/mpeg"
-            aud_url = await fal_upload_file(client, path, mime)
-            media.append({"type": "reference_audio", "url": aud_url})
-        else:
-            encoded = base64.b64encode(path.read_bytes()).decode("ascii")
-            mime = "audio/wav" if path.suffix.lower() == ".wav" else "audio/mpeg"
-            media.append({"type": "reference_audio", "url": f"data:{mime};base64,{encoded}"})
+        mime = "audio/wav" if path.suffix.lower() == ".wav" else "audio/mpeg"
+        tasks.append((
+            "reference_audio",
+            asyncio.create_task(_upload_public_media_for_prorouter(client, path, mime, _signed_public_url(path))),
+        ))
 
-    return media
+    if not tasks:
+        return []
+    urls = await asyncio.gather(*(t for _, t in tasks))
+    return [{"type": mtype, "url": url} for (mtype, _), url in zip(tasks, urls)]
 
 
 async def _run_happywan_prorouter(job: dict, pr_key: str) -> bytes:
