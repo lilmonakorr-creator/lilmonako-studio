@@ -2766,12 +2766,32 @@ async def _run_happywan_prorouter(job: dict, pr_key: str) -> bytes:
 
         result: dict = {}
         final_status = ""
+        poll_errors = 0
         for _ in range(POLL_ATTEMPTS):
             await asyncio.sleep(POLL_SECONDS)
-            pr = await client.get(f"{PROROUTER_BASE_URL}/v1/videos/{task_id}", headers=headers)
+            try:
+                pr = await client.get(
+                    f"{PROROUTER_BASE_URL}/v1/videos/{task_id}",
+                    headers=headers,
+                    timeout=60,
+                )
+            except (httpx.TimeoutException, httpx.TransportError) as exc:
+                poll_errors += 1
+                if poll_errors >= 15:
+                    raise RuntimeError(f"ProRouter poll timeout after {poll_errors} retries: {exc}")
+                continue
+            if pr.status_code in (429, 500, 502, 503, 504):
+                poll_errors += 1
+                if poll_errors >= 15:
+                    raise RuntimeError(f"ProRouter poll {pr.status_code}: {pr.text[:300]}")
+                continue
             if pr.status_code >= 400:
                 raise RuntimeError(f"ProRouter poll {pr.status_code}: {pr.text[:300]}")
-            result = pr.json() or {}
+            poll_errors = 0
+            try:
+                result = pr.json() or {}
+            except Exception:
+                continue
             raw_st = (
                 result.get("status")
                 or (result.get("output") or {}).get("task_status")
@@ -2792,16 +2812,21 @@ async def _run_happywan_prorouter(job: dict, pr_key: str) -> bytes:
             or (result.get("output") or {}).get("video_url")
             or (result.get("data") or {}).get("url")
         )
-        if video_url:
-            vr = await client.get(video_url, timeout=600)
-            vr.raise_for_status()
-            return vr.content
-
-        # OpenAI-video binary content download endpoint
-        cr = await client.get(f"{PROROUTER_BASE_URL}/v1/videos/{task_id}/content", headers=headers, timeout=600)
-        if cr.status_code >= 400:
-            raise RuntimeError(f"ProRouter download {cr.status_code}: {cr.text[:300]}")
-        return cr.content
+        for dl_attempt in range(3):
+            try:
+                if video_url:
+                    vr = await client.get(video_url, timeout=600)
+                    vr.raise_for_status()
+                    return vr.content
+                cr = await client.get(f"{PROROUTER_BASE_URL}/v1/videos/{task_id}/content", headers=headers, timeout=600)
+                if cr.status_code >= 400:
+                    raise RuntimeError(f"ProRouter download {cr.status_code}: {cr.text[:300]}")
+                return cr.content
+            except (httpx.TimeoutException, httpx.TransportError):
+                if dl_attempt == 2:
+                    raise
+                await asyncio.sleep(3)
+        raise RuntimeError("ProRouter download failed after retries")
 
 
 async def run_happywan_job(job: dict) -> bytes:
