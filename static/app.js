@@ -473,13 +473,13 @@
       return 'Неверный или истёкший API-ключ. Проверьте ключи в Настройках студии.';
     }
     if (low.includes('timeout') || low.includes('timed out') || low.includes('504') || low.includes('502')) {
-      return 'Сервер нейросети не ответил вовремя (таймаут). Попробуйте запустить генерацию ещё раз.';
+      return s.length > 320 ? `${s.slice(0, 317)}…` : s;
     }
     if (s.includes('{') && s.includes('}') && s.includes('"message"')) {
       const m = s.match(/"message"\s*:\s*"([^"]+)"/);
-      if (m && m[1]) return `Ошибка нейросети: ${m[1].slice(0, 180)}`;
+      if (m && m[1]) return `Ошибка нейросети: ${m[1].slice(0, 260)}`;
     }
-    return s.length > 220 ? `${s.slice(0, 217)}…` : s;
+    return s.length > 320 ? `${s.slice(0, 317)}…` : s;
   }
 
   // Floating Sheets (Camera, Scene/Lighting, AI Director) + 3D Camera MP4 Observer
@@ -569,13 +569,24 @@
   }
 
   function haptic(kind = 'light') {
+    let fired = false;
     try {
-      if (tg && tg.HapticFeedback) {
-        if (kind === 'selection') tg.HapticFeedback.selectionChanged();
-        else if (kind === 'success' || kind === 'error') tg.HapticFeedback.notificationOccurred(kind);
-        else tg.HapticFeedback.impactOccurred(kind);
+      const tw = (window.Telegram && window.Telegram.WebApp) || tg;
+      if (tw && tw.HapticFeedback && tw.initData) {
+        if (kind === 'selection') tw.HapticFeedback.selectionChanged();
+        else if (kind === 'success' || kind === 'error' || kind === 'warning') tw.HapticFeedback.notificationOccurred(kind);
+        else tw.HapticFeedback.impactOccurred(kind || 'light');
+        fired = true;
       }
     } catch (_) {}
+    if (!fired && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        if (kind === 'error') navigator.vibrate([18, 30, 18]);
+        else if (kind === 'success') navigator.vibrate([12, 24, 16]);
+        else if (kind === 'medium' || kind === 'heavy') navigator.vibrate(16);
+        else navigator.vibrate(8);
+      } catch (_) {}
+    }
   }
 
   let _lastSliderHaptic = 0;
@@ -594,8 +605,8 @@
     document.addEventListener('pointerdown', (e) => {
       const rng = e.target && e.target.closest ? e.target.closest('input[type="range"]') : null;
       if (rng) startDrag(rng);
-      const tapBtn = e.target && e.target.closest ? e.target.closest('.btn-xs, .chip, .seg-pill, .gmode-btn, .ed-tab-btn, .ratio-btn, .dock-btn, .cam-ins-btn, .lut-btn') : null;
-      if (tapBtn) haptic('selection');
+      const tapBtn = e.target && e.target.closest ? e.target.closest('.btn-primary, .btn-xs, .eng-card, .mode-btn, .tab-btn, .pill-btn, .icon-btn, .chip, .seg-pill, .gmode-btn, .ed-tab-btn, .ratio-btn, .dock-btn, .cam-ins-btn, .lut-btn, .asset-tag-pill, .boost-pill, .lb-card, .cam-card, .drop, .switch') : null;
+      if (tapBtn) haptic(tapBtn.classList.contains('btn-primary') ? 'medium' : 'light');
     }, { passive: true });
     window.addEventListener('pointerup', endDrag, { passive: true });
     window.addEventListener('pointercancel', endDrag, { passive: true });

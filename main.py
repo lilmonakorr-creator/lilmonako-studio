@@ -1347,7 +1347,7 @@ def _convert_video_for_hw_sync(src: Path, out_mp4: Path, max_sec: int = 45) -> P
 async def normalize_video_for_happywan(src: Path) -> Path:
     suffix = src.suffix.lower()
     size = src.stat().st_size
-    needs_convert = (suffix != ".mp4") or (size > 20 * 1024 * 1024)
+    needs_convert = (suffix != ".mp4") or (size > 5 * 1024 * 1024)
     if not needs_convert:
         return src
     out_mp4 = src.with_name(src.stem + "_hw.mp4")
@@ -2690,6 +2690,7 @@ async def _upload_public_media_for_prorouter(
             pass
 
     ua = {"User-Agent": "curl/8.5.0"}
+    upload_errs: list[str] = []
     # 1. catbox.moe (verified ~0.8-1.3s import on ProRouter for both MP4 and images)
     try:
         r = await client.post(
@@ -2697,13 +2698,14 @@ async def _upload_public_media_for_prorouter(
             data={"reqtype": "fileupload"},
             files={"fileToUpload": (fname, raw, mime)},
             headers=ua,
-            timeout=45,
+            timeout=90,
         )
         u = (r.text or "").strip()
         if r.status_code == 200 and u.startswith("https://"):
             return u
-    except Exception:
-        pass
+        upload_errs.append(f"catbox:{r.status_code}:{u[:60]}")
+    except Exception as exc:
+        upload_errs.append(f"catbox:{type(exc).__name__}")
 
     # 2. pomf.lain.la fallback (verified ~1-4s import on ProRouter)
     try:
@@ -2711,27 +2713,29 @@ async def _upload_public_media_for_prorouter(
             "https://pomf.lain.la/upload.php",
             files={"files[]": (fname, raw, mime)},
             headers=ua,
-            timeout=45,
+            timeout=90,
         )
         if r.status_code == 200:
             files_list = (r.json() or {}).get("files") or []
             u = str((files_list[0] or {}).get("url") or "").strip()
             if u.startswith("https://"):
                 return u
-    except Exception:
-        pass
+        upload_errs.append(f"pomf:{r.status_code}")
+    except Exception as exc:
+        upload_errs.append(f"pomf:{type(exc).__name__}")
 
     # 3. fal.media fallback if FAL_KEY is configured
     if get_fal_key():
         try:
             return await fal_upload_file(client, path, mime)
-        except Exception:
-            pass
+        except Exception as exc:
+            upload_errs.append(f"fal:{type(exc).__name__}")
 
     # 4. Last fallback: signed Railway HTTPS endpoint
     if fallback_url.startswith("https://"):
+        print(f"CDN upload failed ({'; '.join(upload_errs)}), falling back to Railway URL for {fname}")
         return fallback_url
-    raise RuntimeError(f"Не удалось загрузить референс-файл ({fname}) на временный хостинг для ProRouter")
+    raise RuntimeError(f"CDN upload failed ({fname}): {'; '.join(upload_errs)}")
 
 
 async def _build_prorouter_media(client: httpx.AsyncClient, job_id: str) -> list[dict]:
@@ -2745,28 +2749,24 @@ async def _build_prorouter_media(client: httpx.AsyncClient, job_id: str) -> list
         tok = sign_media("ref", f"{job_id}/{path.name}", 0, ttl=7200)
         return f"{pub_base}/api/public-ref/{job_id}/{path.name}?token={tok}"
 
-    tasks: list[tuple[str, asyncio.Task]] = []
+    items: list[tuple[str, Path, str]] = []
     if src_vid:
-        tasks.append((
-            "reference_video",
-            asyncio.create_task(_upload_public_media_for_prorouter(client, src_vid, "video/mp4", _signed_public_url(src_vid))),
-        ))
+        items.append(("reference_video", src_vid, "video/mp4"))
     for path in images + ([end_img] if end_img else []):
-        tasks.append((
-            "reference_image",
-            asyncio.create_task(_upload_public_media_for_prorouter(client, path, guess_image_mime(path), _signed_public_url(path))),
-        ))
+        items.append(("reference_image", path, guess_image_mime(path)))
     for path in audios:
         mime = "audio/wav" if path.suffix.lower() == ".wav" else "audio/mpeg"
-        tasks.append((
-            "reference_audio",
-            asyncio.create_task(_upload_public_media_for_prorouter(client, path, mime, _signed_public_url(path))),
-        ))
+        items.append(("reference_audio", path, mime))
 
-    if not tasks:
+    if not items:
         return []
-    urls = await asyncio.gather(*(t for _, t in tasks))
-    return [{"type": mtype, "url": url} for (mtype, _), url in zip(tasks, urls)]
+    print(f"[HW {job_id[:8]}] uploading {len(items)} media files sequentially...", flush=True)
+    media: list[dict] = []
+    for mtype, path, mime in items:
+        url = await _upload_public_media_for_prorouter(client, path, mime, _signed_public_url(path))
+        print(f"[HW {job_id[:8]}] {mtype} ({path.stat().st_size // 1024}KB) -> {url[:70]}", flush=True)
+        media.append({"type": mtype, "url": url})
+    return media
 
 
 async def _run_happywan_prorouter(job: dict, pr_key: str) -> bytes:
@@ -3126,6 +3126,7 @@ async def process_job(job_id: str) -> None:
                 (video_file.name, int(time.time()), job_id),
             )
     except Exception as exc:
+        print(f"[JOB {job_id[:8]}] FAILED ({engine}): {exc}", flush=True)
         fail_job(job_id, str(exc))
 
 
