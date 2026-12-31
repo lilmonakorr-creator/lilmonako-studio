@@ -186,6 +186,238 @@ CLEANUP_INTERVAL_SECONDS = 3600
 RESOLUTIONS = ["480P", "720P", "1080P"]
 VIDEO_RATIOS = ["adaptive", "9:16", "16:9", "1:1", "3:4", "4:3", "21:9"]
 
+KLING_PRO_MODELS = [
+    {
+        "id": "kling-4.5-preview",
+        "label": "Kling 4.5",
+        "sub": "до 45с · 480P/1080P",
+        "min_duration": 3,
+        "max_duration": 45,
+        "default_duration": 5,
+        "max_images": 4,
+        "max_audios": 0,
+        "resolutions": ["480P", "1080P"],
+        "prices": {"480P": 0.055, "720P": 0.221, "1080P": 0.221},
+        "modes": [
+            {"id": "i2v", "label": "Кадр А → Б", "hint": "Kling 4.5: анимация по стартовому / финальному кадру (3–45с)"},
+            {"id": "t2v", "label": "Текст → Видео", "hint": "Kling 4.5 Preview: флагманская киногенерация до 45 сек"},
+            {"id": "r2v", "label": "Референс → Видео", "hint": "Kling 4.5 с фото-референсами (до 4 фото, 480P/1080P)"},
+        ],
+    },
+    {
+        "id": "kling-v4",
+        "label": "Kling 4.0",
+        "sub": "Pro · 720P/1080P",
+        "min_duration": 3,
+        "max_duration": 15,
+        "default_duration": 5,
+        "max_images": 4,
+        "max_audios": 0,
+        "resolutions": ["720P", "1080P"],
+        "prices": {"480P": 0.141, "720P": 0.141, "1080P": 0.212},
+        "modes": [
+            {"id": "i2v", "label": "Кадр А → Б", "hint": "Kling V4 Pro: плавный переход от кадра А к кадру Б"},
+            {"id": "t2v", "label": "Текст → Видео", "hint": "Kling V4 Pro: реалистичная физика и звук (3–15с)"},
+            {"id": "r2v", "label": "Референс → Видео", "hint": "Kling V4 Pro: фото и видео-референсы"},
+            {"id": "v2v_edit", "label": "Видео → Видео", "hint": "Kling V4 Pro: пересборка исходного видео"},
+        ],
+    },
+    {
+        "id": "kling-v4-flash",
+        "label": "Kling 4 Flash",
+        "sub": "Быстрый · 720P",
+        "min_duration": 3,
+        "max_duration": 15,
+        "default_duration": 5,
+        "max_images": 4,
+        "max_audios": 0,
+        "resolutions": ["720P"],
+        "prices": {"480P": 0.085, "720P": 0.085, "1080P": 0.085},
+        "modes": [
+            {"id": "i2v", "label": "Кадр А → Б", "hint": "Kling V4 Flash: быстрый рендер 720P ($0.085/с)"},
+            {"id": "t2v", "label": "Текст → Видео", "hint": "Kling V4 Flash: быстрая генерация по тексту"},
+            {"id": "r2v", "label": "Референс → Видео", "hint": "Kling V4 Flash: фото + видео референсы"},
+            {"id": "v2v_edit", "label": "Видео → Видео", "hint": "Kling V4 Flash: редактирование исходного видео"},
+        ],
+    },
+    {
+        "id": "kling-v3-omni",
+        "label": "Kling 3 Omni",
+        "sub": "V2V · R2V · Звук",
+        "min_duration": 3,
+        "max_duration": 15,
+        "default_duration": 5,
+        "max_images": 4,
+        "max_audios": 0,
+        "resolutions": ["720P", "1080P"],
+        "prices": {"480P": 0.074, "720P": 0.074, "1080P": 0.099},
+        "modes": [
+            {"id": "i2v", "label": "Кадр А → Б", "hint": "Kling V3 Omni: стартовый и финальный кадры"},
+            {"id": "t2v", "label": "Текст → Видео", "hint": "Kling V3 Omni: генерация со звуком"},
+            {"id": "v2v_edit", "label": "Видео → Видео", "hint": "Kling V3 Omni Edit по исходному видео"},
+            {"id": "r2v", "label": "Референс → Видео", "hint": "Kling V3 Omni: видео + до 4 фото-референсов"},
+        ],
+    },
+    {
+        "id": "kling-v3-motion-control",
+        "label": "Kling 3 Motion",
+        "sub": "Перенос движения",
+        "min_duration": 3,
+        "max_duration": 15,
+        "default_duration": 5,
+        "max_images": 1,
+        "max_audios": 0,
+        "resolutions": ["720P", "1080P"],
+        "flat_price": 0.103,
+        "prices": {"480P": 0.103, "720P": 0.103, "1080P": 0.103},
+        "modes": [
+            {"id": "v2v_edit", "label": "Motion Control", "hint": "Загрузи 1 фото персонажа + 1 видео с движением ($0.10 / запрос)"},
+        ],
+    },
+]
+
+SEEDANCE_PRO_MODELS = [
+    {
+        "id": "seedance-2.6",
+        "label": "Seedance 2.6",
+        "sub": "Флагман · 720P/1080P",
+        "min_duration": 4,
+        "max_duration": 15,
+        "default_duration": 5,
+        "max_images": 9,
+        "max_audios": 3,
+        "resolutions": ["720P", "1080P"],
+        "prices": {"480P": 0.208, "720P": 0.208, "1080P": 0.512},
+        "modes": [
+            {"id": "i2v", "label": "Кадр А → Б", "hint": "Seedance 2.6 Pro: кинематографичный переход А → Б"},
+            {"id": "t2v", "label": "Текст → Видео", "hint": "Seedance 2.6 Pro: топовая физика и нативный звук (4–15с)"},
+            {"id": "r2v", "label": "Референс → Видео", "hint": "Seedance 2.6 Pro: до 9 фото, видео и музыка"},
+        ],
+    },
+    {
+        "id": "seedance-2.6-flash",
+        "label": "2.6 Flash",
+        "sub": "Быстрый · от $0.04/с",
+        "min_duration": 4,
+        "max_duration": 15,
+        "default_duration": 5,
+        "max_images": 9,
+        "max_audios": 3,
+        "resolutions": ["480P", "720P", "1080P"],
+        "prices": {"480P": 0.041, "720P": 0.082, "1080P": 0.165},
+        "modes": [
+            {"id": "i2v", "label": "Кадр А → Б", "hint": "Seedance 2.6 Flash: быстрая анимация кадра"},
+            {"id": "t2v", "label": "Текст → Видео", "hint": "Seedance 2.6 Flash: быстрая и выгодная генерация"},
+            {"id": "r2v", "label": "Референс → Видео", "hint": "Seedance 2.6 Flash: мульти-референсы (фото + видео + аудио)"},
+        ],
+    },
+    {
+        "id": "seedance-2.5",
+        "label": "Seedance 2.5",
+        "sub": "До 30с · Edit/Extend",
+        "min_duration": 4,
+        "max_duration": 30,
+        "default_duration": 5,
+        "max_images": 9,
+        "max_audios": 3,
+        "resolutions": ["480P", "720P", "1080P"],
+        "prices": {"480P": 0.072, "720P": 0.161, "1080P": 0.396},
+        "modes": [
+            {"id": "i2v", "label": "Кадр А → Б", "hint": "Seedance 2.5: анимация до 30 сек"},
+            {"id": "t2v", "label": "Текст → Видео", "hint": "Seedance 2.5: длинные сцены от 4 до 30 сек"},
+            {"id": "r2v", "label": "Референс → Видео", "hint": "Seedance 2.5: до 9 фото + видео + аудио"},
+            {"id": "v2v_edit", "label": "Видео → Редакт", "hint": "Seedance 2.5: редактирование исходного видео"},
+            {"id": "extend", "label": "Продление видео", "hint": "Seedance 2.5: продолжение загруженного клипа"},
+        ],
+    },
+    {
+        "id": "seedance-2.5-flash",
+        "label": "2.5 Flash",
+        "sub": "Быстрый · 4–15с",
+        "min_duration": 4,
+        "max_duration": 15,
+        "default_duration": 5,
+        "max_images": 9,
+        "max_audios": 3,
+        "resolutions": ["480P", "720P", "1080P"],
+        "prices": {"480P": 0.072, "720P": 0.161, "1080P": 0.32},
+        "modes": [
+            {"id": "i2v", "label": "Кадр А → Б", "hint": "Seedance 2.5 Flash: быстрая анимация кадра"},
+            {"id": "t2v", "label": "Текст → Видео", "hint": "Seedance 2.5 Flash: сцена со звуком"},
+            {"id": "r2v", "label": "Референс → Видео", "hint": "Seedance 2.5 Flash: фото, видео и аудио референсы"},
+        ],
+    },
+    {
+        "id": "seedance-2.0",
+        "label": "Seedance 2.0",
+        "sub": "Классика · 4–15с",
+        "min_duration": 4,
+        "max_duration": 15,
+        "default_duration": 5,
+        "max_images": 9,
+        "max_audios": 3,
+        "resolutions": ["480P", "720P", "1080P"],
+        "prices": {"480P": 0.049, "720P": 0.105, "1080P": 0.261},
+        "modes": [
+            {"id": "i2v", "label": "Кадр А → Б", "hint": "Seedance 2.0: переход от первого к последнему кадру"},
+            {"id": "t2v", "label": "Текст → Видео", "hint": "Seedance 2.0: сцена с нативным звуком"},
+            {"id": "r2v", "label": "Референс → Видео", "hint": "Seedance 2.0: до 9 фото, видео и музыка"},
+        ],
+    },
+    {
+        "id": "seedance-2.0-fast",
+        "label": "2.0 Fast",
+        "sub": "480P/720P · $0.087/с",
+        "min_duration": 4,
+        "max_duration": 15,
+        "default_duration": 5,
+        "max_images": 9,
+        "max_audios": 3,
+        "resolutions": ["480P", "720P"],
+        "prices": {"480P": 0.045, "720P": 0.087, "1080P": 0.087},
+        "modes": [
+            {"id": "i2v", "label": "Кадр А → Б", "hint": "Seedance 2.0 Fast: быстрая анимация 480P/720P"},
+            {"id": "t2v", "label": "Текст → Видео", "hint": "Seedance 2.0 Fast: ускоренная генерация"},
+            {"id": "r2v", "label": "Референс → Видео", "hint": "Seedance 2.0 Fast: фото + видео + музыка"},
+        ],
+    },
+    {
+        "id": "seedance-2.0-mini",
+        "label": "2.0 Mini",
+        "sub": "Бюджет · $0.045/с",
+        "min_duration": 4,
+        "max_duration": 15,
+        "default_duration": 5,
+        "max_images": 9,
+        "max_audios": 3,
+        "resolutions": ["480P", "720P"],
+        "prices": {"480P": 0.035, "720P": 0.045, "1080P": 0.045},
+        "modes": [
+            {"id": "i2v", "label": "Кадр А → Б", "hint": "Seedance 2.0 Mini: бюджетные черновики"},
+            {"id": "t2v", "label": "Текст → Видео", "hint": "Seedance 2.0 Mini: быстрые тесты идей"},
+            {"id": "r2v", "label": "Референс → Видео", "hint": "Seedance 2.0 Mini: референс-черновики"},
+        ],
+    },
+]
+
+KLING_MODELS_BY_ID = {m["id"]: m for m in KLING_PRO_MODELS}
+SEEDANCE_MODELS_BY_ID = {m["id"]: m for m in SEEDANCE_PRO_MODELS}
+
+
+def resolve_engine_model_cfg(engine: str, model_id: str | None) -> tuple[str, dict]:
+    eng = (engine or "happywan").lower()
+    mid = (model_id or "").strip()
+    if eng == "kling":
+        if mid not in KLING_MODELS_BY_ID:
+            mid = KLING_PRO_MODELS[0]["id"]
+        return mid, KLING_MODELS_BY_ID[mid]
+    if eng == "seedance":
+        if mid not in SEEDANCE_MODELS_BY_ID:
+            mid = SEEDANCE_PRO_MODELS[0]["id"]
+        return mid, SEEDANCE_MODELS_BY_ID[mid]
+    return "", VIDEO_ENGINES["happywan"]
+
+
 VIDEO_ENGINES = {
     "happywan": {
         "name": "HappyWan Prime",
@@ -203,33 +435,28 @@ VIDEO_ENGINES = {
         ],
     },
     "kling": {
-        "name": "Kling 3.0 Pro",
+        "name": "Kling 4.5",
+        "default_model": "kling-4.5-preview",
+        "models": KLING_PRO_MODELS,
         "min_duration": 3,
-        "max_duration": 15,
+        "max_duration": 45,
         "default_duration": 5,
         "max_images": 4,
         "max_audios": 0,
-        "prices": {"480P": 0.12, "720P": 0.14, "1080P": 0.16},
-        "modes": [
-            {"id": "i2v", "label": "Кадр А → Б", "hint": "Стартовый и финальный кадры"},
-            {"id": "t2v", "label": "Текст → Видео", "hint": "Киногенерация по тексту"},
-            {"id": "v2v_edit", "label": "Видео → Видео", "hint": "Kling O1 Edit по исходному видео"},
-            {"id": "r2v", "label": "Референс → Видео", "hint": "Kling O1 с референсами @Image1 (до 4 фото)"},
-        ],
+        "prices": KLING_PRO_MODELS[0]["prices"],
+        "modes": KLING_PRO_MODELS[0]["modes"],
     },
     "seedance": {
-        "name": "Seedance 2.0",
+        "name": "Seedance 2.6",
+        "default_model": "seedance-2.6",
+        "models": SEEDANCE_PRO_MODELS,
         "min_duration": 4,
-        "max_duration": 12,
+        "max_duration": 30,
         "default_duration": 5,
         "max_images": 9,
         "max_audios": 3,
-        "prices": {"480P": 0.06, "720P": 0.10, "1080P": 0.18},
-        "modes": [
-            {"id": "i2v", "label": "Кадр А → Б", "hint": "Анимация от первого к последнему кадру"},
-            {"id": "t2v", "label": "Текст → Видео", "hint": "Сцена с нативным звуком"},
-            {"id": "r2v", "label": "Референс → Видео", "hint": "До 9 фото, видео и музыка (@Image1 / @Audio1)"},
-        ],
+        "prices": SEEDANCE_PRO_MODELS[0]["prices"],
+        "modes": SEEDANCE_PRO_MODELS[0]["modes"],
     },
 }
 PRICE_PER_SECOND = VIDEO_ENGINES["happywan"]["prices"]
@@ -533,6 +760,7 @@ def init_db() -> None:
             ("gen_mode", "ALTER TABLE jobs ADD COLUMN gen_mode TEXT NOT NULL DEFAULT 'r2v'"),
             ("camera", "ALTER TABLE jobs ADD COLUMN camera TEXT NOT NULL DEFAULT ''"),
             ("camera_cues", "ALTER TABLE jobs ADD COLUMN camera_cues TEXT NOT NULL DEFAULT '[]'"),
+            ("model_id", "ALTER TABLE jobs ADD COLUMN model_id TEXT NOT NULL DEFAULT ''"),
         ]
         for col, sql in migrations:
             if col not in cols:
@@ -3037,9 +3265,337 @@ async def run_happywan_job(job: dict) -> bytes:
         return vr.content
 
 
+async def _poll_and_download_prorouter_video(
+    client: httpx.AsyncClient,
+    job_id: str,
+    task_id: str,
+    headers: dict,
+) -> bytes:
+    result: dict = {}
+    final_status = ""
+    poll_errors = 0
+    for _ in range(POLL_ATTEMPTS):
+        await asyncio.sleep(POLL_SECONDS)
+        try:
+            pr = await client.get(
+                f"{PROROUTER_BASE_URL}/v1/videos/{task_id}",
+                headers=headers,
+                timeout=60,
+            )
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            poll_errors += 1
+            if poll_errors >= 15:
+                raise RuntimeError(f"ProRouter poll timeout after {poll_errors} retries: {exc}")
+            continue
+        if pr.status_code in (429, 500, 502, 503, 504):
+            poll_errors += 1
+            if poll_errors >= 15:
+                raise RuntimeError(f"ProRouter poll {pr.status_code}: {pr.text[:300]}")
+            continue
+        if pr.status_code >= 400:
+            raise RuntimeError(f"ProRouter poll {pr.status_code}: {pr.text[:300]}")
+        poll_errors = 0
+        try:
+            result = pr.json() or {}
+        except Exception:
+            continue
+        raw_st = (
+            result.get("status")
+            or (result.get("output") or {}).get("task_status")
+            or (result.get("data") or {}).get("status")
+            or ""
+        )
+        final_status = str(raw_st).lower()
+        if final_status in ("completed", "succeeded", "success", "failed", "failure", "canceled", "cancelled", "error"):
+            break
+
+    if final_status not in ("completed", "succeeded", "success"):
+        err_detail = result.get("error") or (result.get("output") or {}).get("message") or result.get("message") or result
+        raise RuntimeError(f"ProRouter {final_status or 'timeout'}: {str(err_detail)[:400]}")
+
+    content_obj = result.get("content") if isinstance(result.get("content"), dict) else {}
+    video_url = (
+        result.get("url")
+        or result.get("video_url")
+        or content_obj.get("video_url")
+        or (result.get("output") or {}).get("video_url")
+        or (result.get("data") or {}).get("url")
+    )
+    for dl_attempt in range(3):
+        try:
+            if video_url:
+                vr = await client.get(video_url, timeout=600)
+                vr.raise_for_status()
+                return vr.content
+            cr = await client.get(f"{PROROUTER_BASE_URL}/v1/videos/{task_id}/content", headers=headers, timeout=600)
+            if cr.status_code >= 400:
+                raise RuntimeError(f"ProRouter download {cr.status_code}: {cr.text[:300]}")
+            return cr.content
+        except (httpx.TimeoutException, httpx.TransportError):
+            if dl_attempt == 2:
+                raise
+            await asyncio.sleep(3)
+    raise RuntimeError("ProRouter download failed after retries")
+
+
+async def _run_kling_prorouter(job: dict, pr_key: str) -> bytes:
+    job_id = job["id"]
+    task_id = job.get("provider_task_id")
+    model_id, mcfg = resolve_engine_model_cfg("kling", job.get("model_id"))
+    gen_mode = (job.get("gen_mode") or "i2v").lower()
+    final_prompt = compose_prompt_with_camera(job["prompt"], job.get("camera", ""), job.get("camera_cues", "[]"))
+    headers = {"Authorization": f"Bearer {pr_key}"}
+
+    dur_val = max(mcfg["min_duration"], min(mcfg["max_duration"], int(job["duration"])))
+    raw_res = (job.get("resolution") or "720P").upper()
+    allowed_res = mcfg.get("resolutions") or ["720P", "1080P"]
+    if raw_res not in allowed_res:
+        raw_res = "1080P" if ("1080P" in allowed_res and raw_res == "720P") else allowed_res[-1]
+    res_lower = raw_res.lower()
+
+    raw_ratio = job.get("ratio") or "16:9"
+    kling_ratio = raw_ratio if raw_ratio in ("16:9", "9:16", "1:1", "4:3", "3:4") else "16:9"
+
+    async with httpx.AsyncClient(timeout=300) as client:
+        if not task_id:
+            images, end_img, _, src_vid = load_job_media_paths(job_id)
+            pub_base = get_effective_public_url()
+            is_pub = pub_base.startswith("https://")
+
+            def _fb_url(p: Path) -> str:
+                if not is_pub:
+                    return ""
+                tok = sign_media("ref", f"{job_id}/{p.name}", 0, ttl=7200)
+                return f"{pub_base}/api/public-ref/{job_id}/{p.name}?token={tok}"
+
+            img_urls: list[str] = []
+            for p in images[:4]:
+                u, _ = await _upload_public_media_for_prorouter(client, p, guess_image_mime(p), _fb_url(p))
+                img_urls.append(u)
+            end_url = ""
+            if end_img:
+                end_url, _ = await _upload_public_media_for_prorouter(client, end_img, guess_image_mime(end_img), _fb_url(end_img))
+            vid_url = ""
+            if src_vid:
+                vid_url, _ = await _upload_public_media_for_prorouter(client, src_vid, "video/mp4", _fb_url(src_vid))
+
+            if model_id == "kling-4.5-preview":
+                # Live-verified: Kling 4.5 Preview uses dedicated /v1/kling/kling-4.5-preview/* endpoints + 480p/1080p
+                settings: dict = {
+                    "duration": dur_val,
+                    "aspect_ratio": kling_ratio,
+                    "resolution": "480p" if res_lower == "480p" else "1080p",
+                }
+                if gen_mode != "t2v" and (img_urls or end_url):
+                    contents: list[dict] = []
+                    if gen_mode == "i2v":
+                        if img_urls:
+                            contents.append({"url": img_urls[0], "role": "first_frame"} if end_url else {"url": img_urls[0]})
+                        if end_url:
+                            contents.append({"url": end_url, "role": "last_frame"})
+                    else:
+                        for u in img_urls:
+                            contents.append({"url": u})
+                    ep = f"{PROROUTER_BASE_URL}/v1/kling/kling-4.5-preview/image-to-video"
+                    payload: dict = {
+                        "model": "kling-4.5-preview",
+                        "prompt": final_prompt or "Smooth cinematic motion with realistic lighting",
+                        "contents": contents,
+                        "settings": settings,
+                    }
+                else:
+                    ep = f"{PROROUTER_BASE_URL}/v1/kling/kling-4.5-preview/text-to-video"
+                    payload = {
+                        "model": "kling-4.5-preview",
+                        "prompt": final_prompt or "Cinematic film shot with realistic physics and lighting",
+                        "settings": settings,
+                    }
+                r = await client.post(ep, headers={**headers, "Content-Type": "application/json"}, json=payload)
+                if r.status_code >= 400:
+                    print(f"[KLING45 {job_id[:8]}] POST {ep} {r.status_code}: {r.text[:400]}", flush=True)
+                    raise RuntimeError(f"ProRouter Kling 4.5 ({r.status_code}): {r.text[:400]}")
+                rj = r.json() or {}
+                d = rj.get("data")
+                if isinstance(d, list) and d and isinstance(d[0], dict):
+                    task_id = d[0].get("task_id") or d[0].get("id")
+                elif isinstance(d, dict):
+                    task_id = d.get("task_id") or d.get("id")
+                else:
+                    task_id = rj.get("id") or rj.get("task_id")
+
+            elif model_id == "kling-v3-motion-control":
+                # Live-verified: requires image_url, video_url, character_orientation (image|video), mode (std|pro)
+                if not img_urls or not vid_url:
+                    raise RuntimeError("Для Kling 3 Motion Control нужно загрузить 1 фото персонажа И 1 референс-видео с движением")
+                payload = {
+                    "model": "kling-v3-motion-control",
+                    "prompt": final_prompt or "Transfer natural body and camera motion smoothly",
+                    "image_url": img_urls[0],
+                    "video_url": vid_url,
+                    "character_orientation": "video",
+                    "mode": "pro" if raw_res == "1080P" else "std",
+                }
+                r = await client.post(
+                    f"{PROROUTER_BASE_URL}/v1/videos",
+                    headers={**headers, "Content-Type": "application/json"},
+                    json=payload,
+                )
+                if r.status_code >= 400:
+                    print(f"[KLING-MC {job_id[:8]}] POST {r.status_code}: {r.text[:400]}", flush=True)
+                    raise RuntimeError(f"ProRouter Kling Motion ({r.status_code}): {r.text[:400]}")
+                rj = r.json() or {}
+                task_id = rj.get("id") or rj.get("task_id")
+
+            else:
+                # kling-v4, kling-v4-flash, kling-v3-omni (all live-verified on POST /v1/videos)
+                payload = {
+                    "model": model_id,
+                    "prompt": final_prompt or "Cinematic film shot with realistic physics and lighting",
+                    "seconds": str(dur_val),
+                    "duration": dur_val,
+                    "resolution": res_lower,
+                    "aspect_ratio": kling_ratio,
+                    "generate_audio": bool(job["audio"]),
+                }
+                if model_id == "kling-v3-omni":
+                    payload["mode"] = "pro" if raw_res == "1080P" else "std"
+                if gen_mode != "t2v":
+                    if gen_mode == "i2v":
+                        if img_urls:
+                            payload["first_frame_image"] = img_urls[0]
+                        if end_url:
+                            payload["last_frame_image"] = end_url
+                    else:
+                        if img_urls:
+                            payload["image_with_roles"] = [{"url": u, "role": "reference_image"} for u in img_urls]
+                        if vid_url:
+                            payload["video_url"] = vid_url
+                r = await client.post(
+                    f"{PROROUTER_BASE_URL}/v1/videos",
+                    headers={**headers, "Content-Type": "application/json"},
+                    json=payload,
+                )
+                if r.status_code >= 400:
+                    print(f"[KLING {job_id[:8]}] POST {model_id} {r.status_code}: {r.text[:400]}", flush=True)
+                    raise RuntimeError(f"ProRouter {mcfg['label']} ({r.status_code}): {r.text[:400]}")
+                rj = r.json() or {}
+                task_id = rj.get("id") or rj.get("task_id") or (rj.get("data") or {}).get("task_id")
+
+            if not task_id:
+                raise RuntimeError(f"ProRouter {mcfg['label']} не вернул task_id")
+            with db() as c:
+                c.execute(
+                    "UPDATE jobs SET provider_task_id=?, updated_at=? WHERE id=?",
+                    (str(task_id), int(time.time()), job_id),
+                )
+
+        return await _poll_and_download_prorouter_video(client, job_id, str(task_id), headers)
+
+
+async def _run_seedance_prorouter(job: dict, pr_key: str) -> bytes:
+    job_id = job["id"]
+    task_id = job.get("provider_task_id")
+    model_id, mcfg = resolve_engine_model_cfg("seedance", job.get("model_id"))
+    gen_mode = (job.get("gen_mode") or "i2v").lower()
+    final_prompt = compose_prompt_with_camera(job["prompt"], job.get("camera", ""), job.get("camera_cues", "[]"))
+    headers = {"Authorization": f"Bearer {pr_key}"}
+
+    dur_val = max(mcfg["min_duration"], min(mcfg["max_duration"], int(job["duration"])))
+    if gen_mode == "v2v_edit" and model_id == "seedance-2.5":
+        dur_val = -1
+
+    raw_res = (job.get("resolution") or "720P").upper()
+    allowed_res = mcfg.get("resolutions") or ["720P"]
+    if raw_res not in allowed_res:
+        raw_res = "720P" if "720P" in allowed_res else allowed_res[0]
+    res_lower = raw_res.lower()
+
+    raw_ratio = job.get("ratio") or "adaptive"
+    sd_ratio = raw_ratio if raw_ratio in ("adaptive", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9") else "adaptive"
+    if gen_mode in ("v2v_edit", "extend"):
+        sd_ratio = "adaptive"
+
+    async with httpx.AsyncClient(timeout=300) as client:
+        if not task_id:
+            images, end_img, audios, src_vid = load_job_media_paths(job_id)
+            pub_base = get_effective_public_url()
+            is_pub = pub_base.startswith("https://")
+
+            def _fb_url(p: Path) -> str:
+                if not is_pub:
+                    return ""
+                tok = sign_media("ref", f"{job_id}/{p.name}", 0, ttl=7200)
+                return f"{pub_base}/api/public-ref/{job_id}/{p.name}?token={tok}"
+
+            content_items: list[dict] = [
+                {"type": "text", "text": final_prompt or "Cinematic fluid motion with natural physics and lighting"}
+            ]
+            if gen_mode != "t2v":
+                if gen_mode == "i2v":
+                    if images:
+                        u0, _ = await _upload_public_media_for_prorouter(client, images[0], guess_image_mime(images[0]), _fb_url(images[0]))
+                        content_items.append({"type": "image_url", "image_url": {"url": u0}, "role": "first_frame"})
+                    if end_img:
+                        ue, _ = await _upload_public_media_for_prorouter(client, end_img, guess_image_mime(end_img), _fb_url(end_img))
+                        content_items.append({"type": "image_url", "image_url": {"url": ue}, "role": "last_frame"})
+                    if model_id == "seedance-2.5" and (images or end_img):
+                        sd_ratio = "adaptive"
+                else:
+                    if src_vid:
+                        uv, _ = await _upload_public_media_for_prorouter(client, src_vid, "video/mp4", _fb_url(src_vid))
+                        content_items.append({"type": "video_url", "video_url": {"url": uv}, "role": "reference_video"})
+                    for p in images[:9]:
+                        ui, _ = await _upload_public_media_for_prorouter(client, p, guess_image_mime(p), _fb_url(p))
+                        content_items.append({"type": "image_url", "image_url": {"url": ui}, "role": "reference_image"})
+                    for a in audios[:3]:
+                        amime = "audio/wav" if a.suffix.lower() == ".wav" else "audio/mpeg"
+                        ua, _ = await _upload_public_media_for_prorouter(client, a, amime, _fb_url(a))
+                        content_items.append({"type": "audio_url", "audio_url": {"url": ua}, "role": "reference_audio"})
+
+            payload: dict = {
+                "model": model_id,
+                "content": content_items,
+                "duration": dur_val,
+                "seconds": str(dur_val if dur_val > 0 else 5),
+                "resolution": res_lower,
+                "ratio": sd_ratio,
+                "generate_audio": bool(job["audio"]),
+            }
+            if model_id == "seedance-2.5":
+                if gen_mode == "v2v_edit":
+                    payload["omni_reference_task_type"] = "edit"
+                elif gen_mode == "extend":
+                    payload["omni_reference_task_type"] = "extend"
+                elif len(content_items) > 1 and gen_mode == "r2v":
+                    payload["omni_reference_task_type"] = "reference"
+
+            r = await client.post(
+                f"{PROROUTER_BASE_URL}/v1/videos",
+                headers={**headers, "Content-Type": "application/json"},
+                json=payload,
+            )
+            if r.status_code >= 400:
+                print(f"[SEEDANCE {job_id[:8]}] POST {model_id} {r.status_code}: {r.text[:400]}", flush=True)
+                raise RuntimeError(f"ProRouter {mcfg['label']} ({r.status_code}): {r.text[:400]}")
+            rj = r.json() or {}
+            task_id = rj.get("id") or rj.get("task_id") or (rj.get("data") or {}).get("task_id")
+            if not task_id:
+                raise RuntimeError(f"ProRouter {mcfg['label']} не вернул task_id: {str(rj)[:250]}")
+            with db() as c:
+                c.execute(
+                    "UPDATE jobs SET provider_task_id=?, updated_at=? WHERE id=?",
+                    (str(task_id), int(time.time()), job_id),
+                )
+
+        return await _poll_and_download_prorouter_video(client, job_id, str(task_id), headers)
+
+
 async def run_kling_job(job: dict) -> bytes:
+    pr_key = get_prorouter_key()
+    if pr_key:
+        return await _run_kling_prorouter(job, pr_key)
     if not get_fal_key():
-        raise RuntimeError("Для Kling 3.0 нужен FAL_KEY в настройках или Railway Variables")
+        raise RuntimeError("Для Kling нужен PROROUTER_API_KEY или FAL_KEY в настройках студии")
 
     images, end_img, _, src_vid = load_job_media_paths(job["id"])
     gen_mode = (job.get("gen_mode") or "i2v").lower()
@@ -3091,8 +3647,11 @@ async def run_kling_job(job: dict) -> bytes:
 
 
 async def run_seedance_job(job: dict) -> bytes:
+    pr_key = get_prorouter_key()
+    if pr_key:
+        return await _run_seedance_prorouter(job, pr_key)
     if not get_fal_key():
-        raise RuntimeError("Для Seedance 2.0 нужен FAL_KEY в настройках или Railway Variables")
+        raise RuntimeError("Для Seedance нужен PROROUTER_API_KEY или FAL_KEY в настройках студии")
 
     images, end_img, audios, src_vid = load_job_media_paths(job["id"])
     gen_mode = (job.get("gen_mode") or "i2v").lower()
@@ -3156,10 +3715,12 @@ async def process_job(job_id: str) -> None:
     try:
         if engine == "kling":
             video_bytes = await run_kling_job(job)
-            label = "Kling 3.0 Pro"
+            _, mcfg = resolve_engine_model_cfg("kling", job.get("model_id"))
+            label = mcfg.get("label") or "Kling"
         elif engine == "seedance":
             video_bytes = await run_seedance_job(job)
-            label = "Seedance 2.0"
+            _, mcfg = resolve_engine_model_cfg("seedance", job.get("model_id"))
+            label = mcfg.get("label") or "Seedance"
         else:
             video_bytes = await run_happywan_job(job)
             label = "HappyWan Prime"
@@ -3884,15 +4445,16 @@ async def no_cache_ui_middleware(request, call_next):
 
 @app.get("/health")
 async def health():
+    pr_ok = bool(get_prorouter_key())
     fal_ok = bool(get_fal_key())
     gem_ok = bool(get_gemini_key())
     return {
         "ok": True,
-        "version": "11.0",
+        "version": "12.5",
         "happywan": is_happywan_enabled(),
-        "kling": fal_ok,
-        "seedance": fal_ok,
-        "nano_banana": bool(gem_ok or fal_ok),
+        "kling": bool(pr_ok or fal_ok),
+        "seedance": bool(pr_ok or fal_ok),
+        "nano_banana": bool(pr_ok or gem_ok or fal_ok),
         "director": gem_ok,
         "upscale": fal_ok,
         "ffmpeg": bool(shutil.which("ffmpeg")),
@@ -3982,9 +4544,11 @@ async def me(user: dict = Depends(current_user)):
             (uid,),
         ).fetchone()
 
+    pr_ok = bool(get_prorouter_key())
     fal_ok = bool(get_fal_key())
     gem_ok = bool(get_gemini_key())
-    nano_providers = (["prorouter"] if get_prorouter_key() else []) + (["gemini"] if gem_ok else []) + (["fal"] if fal_ok else [])
+    ks_ok = bool(pr_ok or fal_ok)
+    nano_providers = (["prorouter"] if pr_ok else []) + (["gemini"] if gem_ok else []) + (["fal"] if fal_ok else [])
     return {
         "id": uid,
         "first_name": user.get("first_name"),
@@ -3998,8 +4562,8 @@ async def me(user: dict = Depends(current_user)):
         "prices": PRICE_PER_SECOND,
         "engines": {
             "happywan": {**VIDEO_ENGINES["happywan"], "enabled": is_happywan_enabled()},
-            "kling": {**VIDEO_ENGINES["kling"], "enabled": fal_ok},
-            "seedance": {**VIDEO_ENGINES["seedance"], "enabled": fal_ok},
+            "kling": {**VIDEO_ENGINES["kling"], "enabled": ks_ok},
+            "seedance": {**VIDEO_ENGINES["seedance"], "enabled": ks_ok},
         },
         "max_files": MAX_FILES,
         "max_prompt": MAX_PROMPT_CHARS,
@@ -4007,8 +4571,8 @@ async def me(user: dict = Depends(current_user)):
         "images_count": irow["n"],
         "spent_usd": round((jrow["s"] or 0) + (irow["s"] or 0) + (urow["s"] or 0), 2),
         "happywan_enabled": is_happywan_enabled(),
-        "kling_enabled": fal_ok,
-        "seedance_enabled": fal_ok,
+        "kling_enabled": ks_ok,
+        "seedance_enabled": ks_ok,
         "upscale_enabled": fal_ok,
         "upscale_targets": list(UPSCALE_TARGETS.keys()),
         "nano_banana_enabled": bool(nano_providers),
@@ -4413,6 +4977,7 @@ async def create_task(
     user: dict = Depends(current_user),
     prompt: str = Form(""),
     engine: str = Form("happywan"),
+    model_id: str = Form(""),
     gen_mode: str = Form("r2v"),
     duration: int = Form(5),
     resolution: str = Form("720P"),
@@ -4444,13 +5009,16 @@ async def create_task(
         gen_mode = "r2v"
 
     eng_cfg = VIDEO_ENGINES[engine]
+    resolved_model_id, active_cfg = resolve_engine_model_cfg(engine, model_id)
     if engine == "happywan" and not is_happywan_enabled():
         raise HTTPException(503, "HappyWan не настроен: вставь PROROUTER_API_KEY в Настройках или Railway Variables")
-    if engine in ("kling", "seedance") and not get_fal_key():
-        raise HTTPException(503, f"Для {eng_cfg['name']} нужен FAL_KEY в настройках или Railway Variables")
+    if engine in ("kling", "seedance") and not (get_prorouter_key() or get_fal_key()):
+        raise HTTPException(503, f"Для {active_cfg.get('label') or eng_cfg['name']} нужен PROROUTER_API_KEY или FAL_KEY в Настройках студии")
 
-    if duration < eng_cfg["min_duration"] or duration > eng_cfg["max_duration"]:
-        raise HTTPException(400, f"Для {eng_cfg['name']} длительность от {eng_cfg['min_duration']} до {eng_cfg['max_duration']} сек")
+    min_dur = int(active_cfg["min_duration"])
+    max_dur = int(active_cfg["max_duration"])
+    if duration < min_dur or duration > max_dur:
+        raise HTTPException(400, f"Для {active_cfg.get('label') or eng_cfg['name']} длительность от {min_dur} до {max_dur} сек")
     if resolution not in RESOLUTIONS:
         raise HTTPException(400, "Недопустимое разрешение")
     if ratio not in VIDEO_RATIOS:
@@ -4522,7 +5090,7 @@ async def create_task(
             except Exception as exc:
                 dest.unlink(missing_ok=True)
                 raise HTTPException(400, str(exc))
-        elif kind == "video" and engine == "happywan":
+        elif kind == "video" and engine in ("happywan", "kling", "seedance"):
             try:
                 dest = await normalize_video_for_happywan(dest)
             except Exception:
@@ -4564,16 +5132,19 @@ async def create_task(
         if total > MAX_TOTAL_BYTES:
             raise HTTPException(413, f"Суммарный размер файлов превышает {MAX_TOTAL_BYTES // (1024 * 1024)} МБ")
 
-        price = round(eng_cfg["prices"][resolution] * duration, 2)
+        if active_cfg.get("flat_price"):
+            price = round(float(active_cfg["flat_price"]), 2)
+        else:
+            price = round(float(active_cfg["prices"].get(resolution, 0.14)) * duration, 2)
         now = int(time.time())
         cues_json = json.dumps(clean_cues, ensure_ascii=False)
 
         with db() as c:
             c.execute(
-                "INSERT INTO jobs(id,user_id,prompt,duration,resolution,ratio,engine,gen_mode,camera,camera_cues,audio,"
+                "INSERT INTO jobs(id,user_id,prompt,duration,resolution,ratio,engine,model_id,gen_mode,camera,camera_cues,audio,"
                 "status,price_usd,favorite,created_at,updated_at) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?)",
-                (job_id, uid, prompt, duration, resolution, ratio, engine, gen_mode, camera, cues_json,
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?)",
+                (job_id, uid, prompt, duration, resolution, ratio, engine, resolved_model_id, gen_mode, camera, cues_json,
                  int(bool(audio)), "queued", price, now, now),
             )
             c.executemany("INSERT INTO media(job_id,path,kind) VALUES(?,?,?)", [(job_id, str(p), k) for p, k in records])
@@ -4585,7 +5156,7 @@ async def create_task(
             p.unlink(missing_ok=True)
         raise
 
-    return {"id": job_id, "engine": engine, "gen_mode": gen_mode, "status": "queued", "price_usd": price}
+    return {"id": job_id, "engine": engine, "model_id": resolved_model_id, "gen_mode": gen_mode, "status": "queued", "price_usd": price}
 
 
 @app.get("/api/tasks")
@@ -4593,7 +5164,7 @@ async def list_tasks(user: dict = Depends(current_user)):
     uid = int(user["id"])
     with db() as c:
         rows = c.execute(
-            "SELECT id,prompt,duration,resolution,ratio,engine,gen_mode,camera,camera_cues,audio,status,error,"
+            "SELECT id,prompt,duration,resolution,ratio,engine,model_id,gen_mode,camera,camera_cues,audio,status,error,"
             "video_file,price_usd,favorite,created_at FROM jobs WHERE user_id=? ORDER BY created_at DESC LIMIT 80",
             (uid,),
         ).fetchall()
@@ -4628,6 +5199,7 @@ async def list_tasks(user: dict = Depends(current_user)):
             "id": r["id"],
             "kind": "video",
             "engine": r["engine"] or "happywan",
+            "model_id": r["model_id"] or "",
             "gen_mode": r["gen_mode"] or "r2v",
             "camera": r["camera"] or "",
             "camera_cues": cues,

@@ -90,28 +90,156 @@
       ],
     },
     kling: {
-      name: 'Kling 3.0 Pro',
-      min_duration: 3, max_duration: 15, default_duration: 5,
+      name: 'Kling 4.5',
+      default_model: 'kling-4.5-preview',
+      min_duration: 3, max_duration: 45, default_duration: 5,
       max_images: 4, max_audios: 0,
-      prices: { '480P': 0.12, '720P': 0.14, '1080P': 0.16 },
+      prices: { '480P': 0.055, '720P': 0.221, '1080P': 0.221 },
       enabled: false,
+      models: [
+        {
+          id: 'kling-4.5-preview', label: 'Kling 4.5', sub: 'до 45с · 480P/1080P',
+          min_duration: 3, max_duration: 45, default_duration: 5, max_images: 4, max_audios: 0,
+          resolutions: ['480P', '1080P'], prices: { '480P': 0.055, '720P': 0.221, '1080P': 0.221 },
+          modes: [
+            { id: 'i2v', label: 'Кадр А → Б', hint: 'Kling 4.5: анимация по стартовому / финальному кадру (3–45с)' },
+            { id: 't2v', label: 'Текст → Видео', hint: 'Kling 4.5 Preview: флагманская киногенерация до 45 сек' },
+            { id: 'r2v', label: 'Референс → Видео', hint: 'Kling 4.5 с фото-референсами (до 4 фото, 480P/1080P)' },
+          ],
+        },
+        {
+          id: 'kling-v4', label: 'Kling 4.0', sub: 'Pro · 720P/1080P',
+          min_duration: 3, max_duration: 15, default_duration: 5, max_images: 4, max_audios: 0,
+          resolutions: ['720P', '1080P'], prices: { '480P': 0.141, '720P': 0.141, '1080P': 0.212 },
+          modes: [
+            { id: 'i2v', label: 'Кадр А → Б', hint: 'Kling V4 Pro: плавный переход от кадра А к кадру Б' },
+            { id: 't2v', label: 'Текст → Видео', hint: 'Kling V4 Pro: реалистичная физика и звук (3–15с)' },
+            { id: 'r2v', label: 'Референс → Видео', hint: 'Kling V4 Pro: фото и видео-референсы' },
+            { id: 'v2v_edit', label: 'Видео → Видео', hint: 'Kling V4 Pro: пересборка исходного видео' },
+          ],
+        },
+        {
+          id: 'kling-v4-flash', label: 'Kling 4 Flash', sub: 'Быстрый · 720P',
+          min_duration: 3, max_duration: 15, default_duration: 5, max_images: 4, max_audios: 0,
+          resolutions: ['720P'], prices: { '480P': 0.085, '720P': 0.085, '1080P': 0.085 },
+          modes: [
+            { id: 'i2v', label: 'Кадр А → Б', hint: 'Kling V4 Flash: быстрый рендер 720P ($0.085/с)' },
+            { id: 't2v', label: 'Текст → Видео', hint: 'Kling V4 Flash: быстрая генерация по тексту' },
+            { id: 'r2v', label: 'Референс → Видео', hint: 'Kling V4 Flash: фото + видео референсы' },
+            { id: 'v2v_edit', label: 'Видео → Видео', hint: 'Kling V4 Flash: редактирование исходного видео' },
+          ],
+        },
+        {
+          id: 'kling-v3-omni', label: 'Kling 3 Omni', sub: 'V2V · R2V · Звук',
+          min_duration: 3, max_duration: 15, default_duration: 5, max_images: 4, max_audios: 0,
+          resolutions: ['720P', '1080P'], prices: { '480P': 0.074, '720P': 0.074, '1080P': 0.099 },
+          modes: [
+            { id: 'i2v', label: 'Кадр А → Б', hint: 'Kling V3 Omni: стартовый и финальный кадры' },
+            { id: 't2v', label: 'Текст → Видео', hint: 'Kling V3 Omni: генерация со звуком' },
+            { id: 'v2v_edit', label: 'Видео → Видео', hint: 'Kling V3 Omni Edit по исходному видео' },
+            { id: 'r2v', label: 'Референс → Видео', hint: 'Kling V3 Omni: видео + до 4 фото-референсов' },
+          ],
+        },
+        {
+          id: 'kling-v3-motion-control', label: 'Kling 3 Motion', sub: 'Перенос движения',
+          min_duration: 3, max_duration: 15, default_duration: 5, max_images: 1, max_audios: 0,
+          resolutions: ['720P', '1080P'], flat_price: 0.103, prices: { '480P': 0.103, '720P': 0.103, '1080P': 0.103 },
+          modes: [
+            { id: 'v2v_edit', label: 'Motion Control', hint: 'Загрузи 1 фото персонажа + 1 видео с движением ($0.10 / запрос)' },
+          ],
+        },
+      ],
       modes: [
-        { id: 'i2v', label: 'Кадр А → Б', hint: 'Стартовый и финальный кадры' },
-        { id: 't2v', label: 'Текст → Видео', hint: 'Киногенерация по тексту' },
-        { id: 'v2v_edit', label: 'Видео → Видео', hint: 'Kling O1 Edit по исходному видео' },
-        { id: 'r2v', label: 'Референс → Видео', hint: 'Kling O1 с референсами @Image1 (до 4 фото)' },
+        { id: 'i2v', label: 'Кадр А → Б', hint: 'Kling 4.5: анимация по стартовому / финальному кадру (3–45с)' },
+        { id: 't2v', label: 'Текст → Видео', hint: 'Kling 4.5 Preview: флагманская киногенерация до 45 сек' },
+        { id: 'r2v', label: 'Референс → Видео', hint: 'Kling 4.5 с фото-референсами (до 4 фото, 480P/1080P)' },
       ],
     },
     seedance: {
-      name: 'Seedance 2.0',
-      min_duration: 4, max_duration: 12, default_duration: 5,
+      name: 'Seedance 2.6',
+      default_model: 'seedance-2.6',
+      min_duration: 4, max_duration: 15, default_duration: 5,
       max_images: 9, max_audios: 3,
-      prices: { '480P': 0.06, '720P': 0.10, '1080P': 0.18 },
+      prices: { '480P': 0.208, '720P': 0.208, '1080P': 0.512 },
       enabled: false,
+      models: [
+        {
+          id: 'seedance-2.6', label: 'Seedance 2.6', sub: 'Флагман · 720P/1080P',
+          min_duration: 4, max_duration: 15, default_duration: 5, max_images: 9, max_audios: 3,
+          resolutions: ['720P', '1080P'], prices: { '480P': 0.208, '720P': 0.208, '1080P': 0.512 },
+          modes: [
+            { id: 'i2v', label: 'Кадр А → Б', hint: 'Seedance 2.6 Pro: кинематографичный переход А → Б' },
+            { id: 't2v', label: 'Текст → Видео', hint: 'Seedance 2.6 Pro: топовая физика и нативный звук (4–15с)' },
+            { id: 'r2v', label: 'Референс → Видео', hint: 'Seedance 2.6 Pro: до 9 фото, видео и музыка' },
+          ],
+        },
+        {
+          id: 'seedance-2.6-flash', label: '2.6 Flash', sub: 'Быстрый · от $0.04/с',
+          min_duration: 4, max_duration: 15, default_duration: 5, max_images: 9, max_audios: 3,
+          resolutions: ['480P', '720P', '1080P'], prices: { '480P': 0.041, '720P': 0.082, '1080P': 0.165 },
+          modes: [
+            { id: 'i2v', label: 'Кадр А → Б', hint: 'Seedance 2.6 Flash: быстрая анимация кадра' },
+            { id: 't2v', label: 'Текст → Видео', hint: 'Seedance 2.6 Flash: быстрая и выгодная генерация' },
+            { id: 'r2v', label: 'Референс → Видео', hint: 'Seedance 2.6 Flash: мульти-референсы (фото + видео + аудио)' },
+          ],
+        },
+        {
+          id: 'seedance-2.5', label: 'Seedance 2.5', sub: 'До 30с · Edit/Extend',
+          min_duration: 4, max_duration: 30, default_duration: 5, max_images: 9, max_audios: 3,
+          resolutions: ['480P', '720P', '1080P'], prices: { '480P': 0.072, '720P': 0.161, '1080P': 0.396 },
+          modes: [
+            { id: 'i2v', label: 'Кадр А → Б', hint: 'Seedance 2.5: анимация до 30 сек' },
+            { id: 't2v', label: 'Текст → Видео', hint: 'Seedance 2.5: длинные сцены от 4 до 30 сек' },
+            { id: 'r2v', label: 'Референс → Видео', hint: 'Seedance 2.5: до 9 фото + видео + аудио' },
+            { id: 'v2v_edit', label: 'Видео → Редакт', hint: 'Seedance 2.5: редактирование исходного видео' },
+            { id: 'extend', label: 'Продление видео', hint: 'Seedance 2.5: продолжение загруженного клипа' },
+          ],
+        },
+        {
+          id: 'seedance-2.5-flash', label: '2.5 Flash', sub: 'Быстрый · 4–15с',
+          min_duration: 4, max_duration: 15, default_duration: 5, max_images: 9, max_audios: 3,
+          resolutions: ['480P', '720P', '1080P'], prices: { '480P': 0.072, '720P': 0.161, '1080P': 0.32 },
+          modes: [
+            { id: 'i2v', label: 'Кадр А → Б', hint: 'Seedance 2.5 Flash: быстрая анимация кадра' },
+            { id: 't2v', label: 'Текст → Видео', hint: 'Seedance 2.5 Flash: сцена со звуком' },
+            { id: 'r2v', label: 'Референс → Видео', hint: 'Seedance 2.5 Flash: фото, видео и аудио референсы' },
+          ],
+        },
+        {
+          id: 'seedance-2.0', label: 'Seedance 2.0', sub: 'Классика · 4–15с',
+          min_duration: 4, max_duration: 15, default_duration: 5, max_images: 9, max_audios: 3,
+          resolutions: ['480P', '720P', '1080P'], prices: { '480P': 0.049, '720P': 0.105, '1080P': 0.261 },
+          modes: [
+            { id: 'i2v', label: 'Кадр А → Б', hint: 'Seedance 2.0: переход от первого к последнему кадру' },
+            { id: 't2v', label: 'Текст → Видео', hint: 'Seedance 2.0: сцена с нативным звуком' },
+            { id: 'r2v', label: 'Референс → Видео', hint: 'Seedance 2.0: до 9 фото, видео и музыка' },
+          ],
+        },
+        {
+          id: 'seedance-2.0-fast', label: '2.0 Fast', sub: '480P/720P · $0.087/с',
+          min_duration: 4, max_duration: 15, default_duration: 5, max_images: 9, max_audios: 3,
+          resolutions: ['480P', '720P'], prices: { '480P': 0.045, '720P': 0.087, '1080P': 0.087 },
+          modes: [
+            { id: 'i2v', label: 'Кадр А → Б', hint: 'Seedance 2.0 Fast: быстрая анимация 480P/720P' },
+            { id: 't2v', label: 'Текст → Видео', hint: 'Seedance 2.0 Fast: ускоренная генерация' },
+            { id: 'r2v', label: 'Референс → Видео', hint: 'Seedance 2.0 Fast: фото + видео + музыка' },
+          ],
+        },
+        {
+          id: 'seedance-2.0-mini', label: '2.0 Mini', sub: 'Бюджет · $0.045/с',
+          min_duration: 4, max_duration: 15, default_duration: 5, max_images: 9, max_audios: 3,
+          resolutions: ['480P', '720P'], prices: { '480P': 0.035, '720P': 0.045, '1080P': 0.045 },
+          modes: [
+            { id: 'i2v', label: 'Кадр А → Б', hint: 'Seedance 2.0 Mini: бюджетные черновики' },
+            { id: 't2v', label: 'Текст → Видео', hint: 'Seedance 2.0 Mini: быстрые тесты идей' },
+            { id: 'r2v', label: 'Референс → Видео', hint: 'Seedance 2.0 Mini: референс-черновики' },
+          ],
+        },
+      ],
       modes: [
-        { id: 'i2v', label: 'Кадр А → Б', hint: 'Анимация от первого к последнему кадру' },
-        { id: 't2v', label: 'Текст → Видео', hint: 'Сцена с нативным звуком' },
-        { id: 'r2v', label: 'Референс → Видео', hint: 'До 9 фото, видео и музыка (@Image1 / @Audio1)' },
+        { id: 'i2v', label: 'Кадр А → Б', hint: 'Seedance 2.6 Pro: кинематографичный переход А → Б' },
+        { id: 't2v', label: 'Текст → Видео', hint: 'Seedance 2.6 Pro: топовая физика и нативный звук (4–15с)' },
+        { id: 'r2v', label: 'Референс → Видео', hint: 'Seedance 2.6 Pro: до 9 фото, видео и музыка' },
       ],
     },
   };
@@ -209,7 +337,26 @@
   };
 
   const MODE_LABELS = { r2v: 'R2V', t2v: 'T2V', i2v: 'A→B', v2v_edit: 'V2V', extend: 'Extend', edit: 'Монтаж', stitch: 'Склейка' };
-  const ENGINE_LABELS = { happywan: 'HappyWan', kling: 'Kling 3.0', seedance: 'Seedance 2', edit: 'Монтаж', stitch: 'Склейка' };
+  const ENGINE_LABELS = { happywan: 'HappyWan', kling: 'Kling 4.5', seedance: 'Seedance 2.6', edit: 'Монтаж', stitch: 'Склейка' };
+  const MODEL_LABELS = {
+    'kling-4.5-preview': 'Kling 4.5',
+    'kling-v4': 'Kling 4.0',
+    'kling-v4-flash': 'Kling 4 Flash',
+    'kling-v3-omni': 'Kling 3 Omni',
+    'kling-v3-motion-control': 'Kling 3 Motion',
+    'seedance-2.6': 'Seedance 2.6',
+    'seedance-2.6-flash': 'Seedance 2.6 Flash',
+    'seedance-2.5': 'Seedance 2.5',
+    'seedance-2.5-flash': 'Seedance 2.5 Flash',
+    'seedance-2.0': 'Seedance 2.0',
+    'seedance-2.0-fast': 'Seedance 2.0 Fast',
+    'seedance-2.0-mini': 'Seedance 2.0 Mini',
+  };
+  function formatJobEngineLabel(item) {
+    if (!item) return 'Видео';
+    if (item.model_id && MODEL_LABELS[item.model_id]) return MODEL_LABELS[item.model_id];
+    return ENGINE_LABELS[item.engine || 'happywan'] || item.engine || 'Видео';
+  }
 
   const LUT_PREVIEW = {
     none:        { b: 0.00, c: 1.00, s: 1.00, warm: 0,   tint: 0,   vig: 0,  hue: 0,   sepia: 0.00 },
@@ -230,6 +377,10 @@
     mobileView: 'create',
     edTab: 'cut',
     engine: 'happywan',
+    engineModels: {
+      kling: safeStore.get('klingModel', 'kling-4.5-preview'),
+      seedance: safeStore.get('seedanceModel', 'seedance-2.6'),
+    },
     genMode: 'r2v',
     engines: JSON.parse(JSON.stringify(DEFAULT_ENGINES)),
     me: null,
@@ -605,7 +756,7 @@
     document.addEventListener('pointerdown', (e) => {
       const rng = e.target && e.target.closest ? e.target.closest('input[type="range"]') : null;
       if (rng) startDrag(rng);
-      const tapBtn = e.target && e.target.closest ? e.target.closest('.btn-primary, .btn-xs, .eng-card, .mode-btn, .tab-btn, .pill-btn, .icon-btn, .chip, .seg-pill, .gmode-btn, .ed-tab-btn, .ratio-btn, .dock-btn, .cam-ins-btn, .lut-btn, .asset-tag-pill, .boost-pill, .lb-card, .cam-card, .drop, .switch') : null;
+      const tapBtn = e.target && e.target.closest ? e.target.closest('.btn-primary, .btn-xs, .eng-card, .model-pick-btn, .mode-btn, .tab-btn, .pill-btn, .icon-btn, .chip, .seg-pill, .gmode-btn, .ed-tab-btn, .ratio-btn, .dock-btn, .cam-ins-btn, .lut-btn, .asset-tag-pill, .boost-pill, .lb-card, .cam-card, .drop, .switch') : null;
       if (tapBtn) haptic(tapBtn.classList.contains('btn-primary') ? 'medium' : 'light');
     }, { passive: true });
     window.addEventListener('pointerup', endDrag, { passive: true });
@@ -944,15 +1095,98 @@
   // ---------------- Engine & Dynamic Generation Modes ----------------
 
   function curEngineCfg() { return state.engines[state.engine] || DEFAULT_ENGINES.happywan; }
-  function getMaxVideoPhotos() { return (curEngineCfg().max_images) || (state.engine === 'happywan' ? 50 : (state.engine === 'seedance' ? 9 : 4)); }
-  function getMaxVideoAudios() { const n = curEngineCfg().max_audios; return typeof n === 'number' ? n : (state.engine === 'happywan' ? 10 : 2); }
+  function curModelId() {
+    const cfg = curEngineCfg();
+    const list = cfg.models || [];
+    if (!list.length) return '';
+    const saved = state.engineModels[state.engine];
+    if (saved && list.some((m) => m.id === saved)) return saved;
+    return cfg.default_model || list[0].id;
+  }
+  function curModelCfg() {
+    const cfg = curEngineCfg();
+    const list = cfg.models || [];
+    if (!list.length) return cfg;
+    const mid = curModelId();
+    return list.find((m) => m.id === mid) || list[0] || cfg;
+  }
+  function getMaxVideoPhotos() { return (curModelCfg().max_images) || (curEngineCfg().max_images) || (state.engine === 'happywan' ? 50 : (state.engine === 'seedance' ? 9 : 4)); }
+  function getMaxVideoAudios() { const n = curModelCfg().max_audios; return typeof n === 'number' ? n : (state.engine === 'happywan' ? 10 : 2); }
 
   function updateMediaCountUI() {
     const maxP = getMaxVideoPhotos();
+    const mc = curModelCfg();
+    const label = mc.label || curEngineCfg().name;
     const pill = $('mediaCountPill');
     if (pill) pill.textContent = `${state.videoPhotos.length} / ${maxP} фото`;
     const hint = $('videoPhotoLimitHint');
-    if (hint) hint.textContent = `До ${maxP} фото (${curEngineCfg().name}) · клик по фото вставляет @Image в промпт`;
+    if (hint) hint.textContent = `До ${maxP} фото (${label}) · клик по фото вставляет @Image в промпт`;
+  }
+
+  function syncResolutionPills() {
+    const mc = curModelCfg();
+    const allowed = mc.resolutions || ['480P', '720P', '1080P'];
+    if (!allowed.includes(state.videoRes)) {
+      state.videoRes = allowed.includes('720P') ? '720P' : (allowed.includes('1080P') ? '1080P' : allowed[0]);
+    }
+    qsa('#resPills .seg-pill').forEach((p) => {
+      const ok = allowed.includes(p.dataset.res);
+      p.classList.toggle('is-unavail', !ok);
+      p.classList.toggle('active', p.dataset.res === state.videoRes);
+    });
+  }
+
+  function applyActiveModelLimits() {
+    const mc = curModelCfg();
+    const durInput = $('duration');
+    const minD = mc.min_duration || 3;
+    const maxD = mc.max_duration || 15;
+    const defD = mc.default_duration || 5;
+    durInput.min = minD;
+    durInput.max = maxD;
+    const curDur = Math.max(minD, Math.min(maxD, parseInt(durInput.value, 10) || defD));
+    durInput.value = curDur;
+    $('durVal').textContent = curDur;
+    const m1 = Math.round(minD + (maxD - minD) / 3);
+    const m2 = Math.round(minD + ((maxD - minD) * 2) / 3);
+    $('durTicks').innerHTML = `<span>${minD}с</span><span>${m1}с</span><span>${m2}с</span><span>${maxD}с</span>`;
+    clampCameraCues(curDur);
+    const modes = mc.modes || curEngineCfg().modes || [];
+    if (!modes.some((m) => m.id === state.genMode)) state.genMode = (modes[0] && modes[0].id) || 'r2v';
+    syncResolutionPills();
+    renderGenModes();
+    applyGenModeUI();
+    updateMediaCountUI();
+    updateVideoPrice();
+  }
+
+  function renderEngineModels() {
+    const bar = $('engineModelBar');
+    if (!bar) return;
+    const cfg = curEngineCfg();
+    const list = cfg.models || [];
+    if (!list.length) {
+      bar.style.display = 'none';
+      bar.innerHTML = '';
+      return;
+    }
+    const activeId = curModelId();
+    state.engineModels[state.engine] = activeId;
+    bar.style.display = '';
+    bar.innerHTML = list.map((m) => (
+      `<button type="button" class="model-pick-btn${m.id === activeId ? ' active' : ''}" data-mid="${esc(m.id)}">` +
+      `<span class="model-pick-name">${esc(m.label)}</span>` +
+      `<span class="model-pick-sub">${esc(m.sub || '')}</span>` +
+      `</button>`
+    )).join('');
+    bar.querySelectorAll('.model-pick-btn').forEach((btn) => btn.addEventListener('click', () => {
+      const mid = btn.dataset.mid;
+      state.engineModels[state.engine] = mid;
+      safeStore.set(state.engine === 'kling' ? 'klingModel' : 'seedanceModel', mid);
+      bar.querySelectorAll('.model-pick-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      applyActiveModelLimits();
+      haptic('light');
+    }));
   }
 
   function selectEngine(engKey) {
@@ -960,28 +1194,14 @@
     state.engine = engKey;
     document.body.dataset.engine = engKey;
     qsa('#engineDeck .eng-card').forEach((c) => c.classList.toggle('active', c.dataset.eng === engKey));
-    const cfg = curEngineCfg();
-    const durInput = $('duration');
-    durInput.min = cfg.min_duration;
-    durInput.max = cfg.max_duration;
-    let curDur = Math.max(cfg.min_duration, Math.min(cfg.max_duration, parseInt(durInput.value, 10) || cfg.default_duration));
-    durInput.value = curDur;
-    $('durVal').textContent = curDur;
-    const m1 = Math.round(cfg.min_duration + (cfg.max_duration - cfg.min_duration) / 3);
-    const m2 = Math.round(cfg.min_duration + ((cfg.max_duration - cfg.min_duration) * 2) / 3);
-    $('durTicks').innerHTML = `<span>${cfg.min_duration}с</span><span>${m1}с</span><span>${m2}с</span><span>${cfg.max_duration}с</span>`;
-    clampCameraCues(curDur);
-    if (!(cfg.modes || []).some((m) => m.id === state.genMode)) state.genMode = (cfg.modes[0] && cfg.modes[0].id) || 'r2v';
-    renderGenModes();
-    applyGenModeUI();
-    updateMediaCountUI();
-    updateVideoPrice();
+    renderEngineModels();
+    applyActiveModelLimits();
   }
 
   function renderGenModes() {
-    const cfg = curEngineCfg();
+    const mc = curModelCfg();
     const bar = $('genModeBar');
-    const modes = cfg.modes || [];
+    const modes = mc.modes || curEngineCfg().modes || [];
     bar.dataset.count = String(modes.length);
     bar.innerHTML = modes.map((m) => `<button type="button" class="gmode-btn${m.id === state.genMode ? ' active' : ''}" data-gmode="${esc(m.id)}">${esc(m.label)}</button>`).join('');
     bar.querySelectorAll('.gmode-btn').forEach((btn) => btn.addEventListener('click', () => {
@@ -993,10 +1213,12 @@
   }
 
   function applyGenModeUI() {
-    const cfg = curEngineCfg();
-    const modeObj = (cfg.modes || []).find((m) => m.id === state.genMode) || (cfg.modes || [])[0];
+    const mc = curModelCfg();
+    const modes = mc.modes || curEngineCfg().modes || [];
+    const modeObj = modes.find((m) => m.id === state.genMode) || modes[0];
     $('genModeHint').textContent = modeObj ? modeObj.hint : '';
     const eng = state.engine;
+    const mid = curModelId();
     const gm = state.genMode;
     const mediaCard = $('mediaCard');
     const srcSlot = $('srcVideoSlot');
@@ -1015,11 +1237,18 @@
       srcSlot.style.display = 'none'; dualSlot.style.display = ''; multiSlot.style.display = 'none'; audioWrap.style.display = 'none';
       ctaText.textContent = 'Анимировать кадр';
     } else if (gm === 'v2v_edit') {
-      titleEl.textContent = eng === 'kling' ? 'Видео для Kling O1 Edit + референс-фото' : 'Исходное видео для редактирования';
-      if (srcTitleEl) srcTitleEl.textContent = 'Исходное видео (MP4 / MOV)';
-      if (srcHintEl) srcHintEl.textContent = 'Загрузи с ПК / телефона или нажми «V2V» в галерее';
+      if (mid === 'kling-v3-motion-control') {
+        titleEl.textContent = 'Motion Control: 1 видео движения + 1 фото персонажа';
+        if (srcTitleEl) srcTitleEl.textContent = 'Видео с движением (MP4 / MOV)';
+        if (srcHintEl) srcHintEl.textContent = 'Движение из этого ролика перенесётся на фото ниже';
+        ctaText.textContent = 'Перенести движение';
+      } else {
+        titleEl.textContent = eng === 'kling' ? `${mc.label || 'Kling'}: видео + референс-фото` : 'Исходное видео для редактирования';
+        if (srcTitleEl) srcTitleEl.textContent = 'Исходное видео (MP4 / MOV)';
+        if (srcHintEl) srcHintEl.textContent = 'Загрузи с ПК / телефона или нажми «V2V» в галерее';
+        ctaText.textContent = 'Редактировать видео';
+      }
       srcSlot.style.display = ''; dualSlot.style.display = 'none'; multiSlot.style.display = ''; audioWrap.style.display = 'none';
-      ctaText.textContent = 'Редактировать видео';
     } else if (gm === 'extend') {
       titleEl.textContent = 'Исходное видео для продления';
       if (srcTitleEl) srcTitleEl.textContent = 'Исходное видео для продления (MP4 / MOV)';
@@ -1029,19 +1258,28 @@
     } else {
       if (srcTitleEl) srcTitleEl.textContent = 'Референс-видео (MP4 / MOV, опц.)';
       if (srcHintEl) srcHintEl.textContent = 'Движение, камера или персонаж · клик @Video1 вставит в промпт';
-      if (eng === 'seedance') { titleEl.textContent = 'Мульти-референсы (@Image1 · @Video1 · @Audio1)'; srcSlot.style.display = ''; dualSlot.style.display = 'none'; multiSlot.style.display = ''; audioWrap.style.display = ''; }
-      else if (eng === 'kling') { titleEl.textContent = 'Видео + референс-фото (Kling O1 Reference)'; srcSlot.style.display = ''; dualSlot.style.display = 'none'; multiSlot.style.display = ''; audioWrap.style.display = 'none'; }
+      if (eng === 'seedance') { titleEl.textContent = `${mc.label || 'Seedance'} · референсы (@Image1 · @Video1 · @Audio1)`; srcSlot.style.display = ''; dualSlot.style.display = 'none'; multiSlot.style.display = ''; audioWrap.style.display = ''; }
+      else if (eng === 'kling') {
+        const allowVid = mid !== 'kling-4.5-preview';
+        titleEl.textContent = allowVid ? `${mc.label || 'Kling'} · фото и видео-референсы` : `${mc.label || 'Kling 4.5'} · фото-референсы`;
+        srcSlot.style.display = allowVid ? '' : 'none'; dualSlot.style.display = 'none'; multiSlot.style.display = ''; audioWrap.style.display = 'none';
+      }
       else { titleEl.textContent = 'Мульти-референсы (@Image1 · @Video1 · @Audio1)'; srcSlot.style.display = ''; dualSlot.style.display = 'none'; multiSlot.style.display = ''; audioWrap.style.display = ''; }
       ctaText.textContent = 'Создать видео';
     }
   }
 
   function updateVideoPrice() {
-    const cfg = curEngineCfg();
-    const dur = parseInt($('duration').value, 10) || cfg.default_duration;
-    const rate = (cfg.prices && cfg.prices[state.videoRes]) || 0.14;
-    $('videoPriceLabel').textContent = `Оценка рендера (${cfg.name})`;
-    $('videoPriceLine').textContent = `$${(rate * dur).toFixed(2)}`;
+    const mc = curModelCfg();
+    const label = mc.label || curEngineCfg().name;
+    const dur = parseInt($('duration').value, 10) || mc.default_duration || 5;
+    $('videoPriceLabel').textContent = `Оценка рендера (${label})`;
+    if (mc.flat_price) {
+      $('videoPriceLine').textContent = `~$${Number(mc.flat_price).toFixed(2)}`;
+    } else {
+      const rate = (mc.prices && mc.prices[state.videoRes]) || 0.14;
+      $('videoPriceLine').textContent = `$${(rate * dur).toFixed(2)}`;
+    }
   }
 
   function updateNanoPrice() {
@@ -2380,6 +2618,10 @@
     const rawPrompt = $('videoPrompt').value.trim();
     const gm = state.genMode;
     const hasSrcVid = Boolean(state.sourceVideo);
+    if (curModelId() === 'kling-v3-motion-control' && (!hasSrcVid || !state.videoPhotos.length)) {
+      toast('Для Kling 3 Motion Control загрузи 1 видео движения и 1 фото персонажа');
+      return;
+    }
     if ((gm === 'v2v_edit' || gm === 'extend') && !hasSrcVid) { toast('Загрузи исходное видео или нажми «V2V» в галерее'); return; }
     if (!rawPrompt && !state.videoPhotos.length && !hasSrcVid) { toast('Напиши сценарий, прикрепи фото или видео'); return; }
     const prompt = buildFinalPromptWithRecipe(rawPrompt, true);
@@ -2389,6 +2631,7 @@
     const fd = new FormData();
     fd.append('prompt', prompt);
     fd.append('engine', state.engine);
+    if (curModelId()) fd.append('model_id', curModelId());
     fd.append('gen_mode', gm);
     fd.append('duration', String($('duration').value || 5));
     fd.append('resolution', state.videoRes);
@@ -2417,7 +2660,7 @@
     try {
       const res = await api('/api/tasks', { method: 'POST', body: fd });
       state.lastVideoJobId = res.id;
-      haptic('success'); toast(`${curEngineCfg().name}: генерация запущена`);
+      haptic('success'); toast(`${curModelCfg().label || curEngineCfg().name}: генерация запущена`);
       await refreshAll(); startPolling();
     } catch (err) { haptic('error'); toast(humanizeError(err.message), 4000); }
     finally { btn.disabled = false; }
@@ -4702,7 +4945,7 @@
     const activeV = state.tasks.find((t) => t.status === 'queued' || t.status === 'running') || (state.lastVideoJobId && state.tasks.find((t) => t.id === state.lastVideoJobId));
     if (activeV && (activeV.status === 'queued' || activeV.status === 'running' || activeV.id === state.lastVideoJobId)) {
       const elapsed = Math.max(0, now - (activeV.created_at || now));
-      const engName = ENGINE_LABELS[activeV.engine] || 'HappyWan';
+      const engName = formatJobEngineLabel(activeV);
       if (activeV.status === 'done') {
         vBox.className = 'inline-gen show done';
         vBox.innerHTML = `<div class="inline-gen-head">${ICO.check}<span>${esc(engName)} — видео готово</span></div><div class="inline-gen-sub"><span>${esc((activeV.prompt || '').slice(0, 56))}</span><div style="display:flex;gap:5px"><button type="button" class="btn-xs accent" id="inlOpenVid">Смотреть</button><button type="button" class="btn-xs" id="inlEditVid">Монтаж</button></div></div>`;
@@ -4803,7 +5046,7 @@
       const bestUp = doneUps[0] || null;
       const engCls = item.engine || 'happywan';
       const modeLbl = MODE_LABELS[item.gen_mode] || '';
-      badges.innerHTML = `<span class="mbadge ${esc(engCls)}">${esc(ENGINE_LABELS[engCls] || engCls)}</span>${modeLbl ? `<span class="mbadge">${esc(modeLbl)}</span>` : ''}<span class="mbadge">${item.duration}с · ${esc(item.resolution)}</span>${bestUp ? `<span class="mbadge up4k">${esc(bestUp.target.toUpperCase())}</span>` : ''}`;
+      badges.innerHTML = `<span class="mbadge ${esc(engCls)}">${esc(formatJobEngineLabel(item))}</span>${modeLbl ? `<span class="mbadge">${esc(modeLbl)}</span>` : ''}<span class="mbadge">${item.duration}с · ${esc(item.resolution)}</span>${bestUp ? `<span class="mbadge up4k">${esc(bestUp.target.toUpperCase())}</span>` : ''}`;
       let activeUrl = item.video_url; let activeDl = item.download_url;
       if (bestUp && state.stageVersion !== 'orig' && state.stageVersion !== 'compare') {
         const picked = doneUps.find((u) => u.id === state.stageVersion);
@@ -4873,7 +5116,7 @@
       const doneUps = isVid ? (item.upscales || []).filter((u) => u.status === 'done') : [];
       const bestUp = doneUps[0] || null;
       const engCls = isVid ? (item.engine || 'happywan') : 'banana';
-      const engName = isVid ? (ENGINE_LABELS[engCls] || engCls) : ((item.tier === 'seedream' || item.provider === 'prorouter') ? 'Seedream' : `Banana ${item.tier === 'pro' ? 'Pro' : 'Flash'}`);
+      const engName = isVid ? formatJobEngineLabel(item) : ((item.tier === 'seedream' || item.provider === 'prorouter') ? 'Seedream' : `Banana ${item.tier === 'pro' ? 'Pro' : 'Flash'}`);
 
       let stageHTML = '';
       if (item.status === 'done') stageHTML = isVid ? `<video src="${esc(item.video_url)}" muted playsinline preload="metadata"></video>` : `<img src="${esc(item.image_url)}" loading="lazy" alt="">`;
@@ -4968,8 +5211,11 @@
 
   function retryFailedItem(item) {
     if (item.kind === 'video') {
+      if (item.model_id && (item.engine === 'kling' || item.engine === 'seedance')) {
+        state.engineModels[item.engine] = item.model_id;
+      }
       selectEngine(state.engines[item.engine] ? item.engine : 'happywan');
-      if (item.gen_mode && (curEngineCfg().modes || []).some((m) => m.id === item.gen_mode)) { state.genMode = item.gen_mode; renderGenModes(); applyGenModeUI(); }
+      if (item.gen_mode && (curModelCfg().modes || []).some((m) => m.id === item.gen_mode)) { state.genMode = item.gen_mode; renderGenModes(); applyGenModeUI(); }
       $('videoPrompt').value = item.prompt || ''; $('videoPromptCount').textContent = (item.prompt || '').length;
       if (item.duration) { $('duration').value = item.duration; $('durVal').textContent = item.duration; }
       if (item.resolution) { state.videoRes = item.resolution; qsa('#resPills .seg-pill').forEach((p) => p.classList.toggle('active', p.dataset.res === state.videoRes)); }
@@ -5041,7 +5287,7 @@
     if (item.kind === 'video') {
       const doneUps = (item.upscales || []).filter((u) => u.status === 'done' && u.video_url);
       const bestUp = doneUps[0] || null;
-      badges.innerHTML = `<span class="mbadge ${esc(item.engine || 'happywan')}">${esc(ENGINE_LABELS[item.engine] || 'Видео')}</span><span class="mbadge">${item.duration}с · ${esc(item.resolution)}</span>`;
+      badges.innerHTML = `<span class="mbadge ${esc(item.engine || 'happywan')}">${esc(formatJobEngineLabel(item))}</span><span class="mbadge">${item.duration}с · ${esc(item.resolution)}</span>`;
       let url = item.video_url; let dl = item.download_url;
       if (state.lbVersion !== 'orig' && state.lbVersion !== 'compare') { const u = doneUps.find((x) => x.id === state.lbVersion); if (u) { url = u.video_url; dl = u.download_url; } }
       vers.innerHTML = doneUps.length ? `<button type="button" class="btn-xs${state.lbVersion === 'orig' ? ' accent' : ''}" data-lv="orig">Оригинал</button>${doneUps.map((u) => `<button type="button" class="btn-xs${state.lbVersion === u.id ? ' gold' : ''}" data-lv="${esc(u.id)}">${esc(u.target.toUpperCase())}</button>`).join('')}<button type="button" class="btn-xs${state.lbVersion === 'compare' ? ' gold' : ''}" data-lv="compare">До / После</button>` : '';
@@ -5097,7 +5343,7 @@
     $('openGeminiKeyInline').textContent = me.director_enabled ? 'Gemini активен' : '+ Ключ Gemini';
     if (me.engines) Object.keys(me.engines).forEach((k) => { state.engines[k] = me.engines[k]; });
     qsa('#engineDeck .eng-card').forEach((card) => card.classList.toggle('ready', Boolean(state.engines[card.dataset.eng] && state.engines[card.dataset.eng].enabled)));
-    renderGenModes(); applyGenModeUI(); updateVideoPrice();
+    renderEngineModels(); applyActiveModelLimits();
   }
 
   function renderAll() { renderInlineStatus(); renderActiveQueue(); renderCinemaStage(); renderGallery(); }
@@ -5465,7 +5711,12 @@
 
     // Video & Nano Render Controls
     $('duration').addEventListener('input', (e) => { const v = parseInt(e.target.value, 10) || 5; $('durVal').textContent = v; clampCameraCues(v); updateVideoPrice(); });
-    qsa('#resPills .seg-pill').forEach((p) => p.addEventListener('click', () => { state.videoRes = p.dataset.res; qsa('#resPills .seg-pill').forEach((x) => x.classList.toggle('active', x === p)); updateVideoPrice(); }));
+    qsa('#resPills .seg-pill').forEach((p) => p.addEventListener('click', () => {
+      if (p.classList.contains('is-unavail')) return;
+      state.videoRes = p.dataset.res;
+      qsa('#resPills .seg-pill').forEach((x) => x.classList.toggle('active', x === p));
+      updateVideoPrice();
+    }));
     qsa('#videoRatioPills .ratio-btn').forEach((b) => b.addEventListener('click', () => { state.videoRatio = b.dataset.vratio; qsa('#videoRatioPills .ratio-btn').forEach((x) => x.classList.toggle('active', x === b)); }));
     $('startVideoBtn').addEventListener('click', submitVideo);
     qsa('#nanoTierPills .seg-pill').forEach((p) => p.addEventListener('click', () => {

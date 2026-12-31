@@ -509,6 +509,62 @@ body.inspector-collapsed .splitter { overflow: hidden; opacity: 0; pointer-event
 .eng-sub { position: relative; font: 500 10.5px var(--font-sans); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Dynamic Per-Model Generation Mode Bar */
+.model-pick-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 5px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.028);
+  border: 1px solid var(--line);
+}
+.model-pick-btn {
+  flex: 1 1 auto;
+  min-width: 96px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--text-2);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+}
+.model-pick-btn:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.055);
+}
+.model-pick-btn:active {
+  transform: scale(0.96);
+}
+.model-pick-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: #fff;
+  box-shadow: 0 4px 14px var(--accent-glow);
+}
+.model-pick-name {
+  font: 650 11.5px/1.2 var(--font-sans);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.model-pick-sub {
+  font: 500 9.5px/1.2 var(--font-mono);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.model-pick-btn.active .model-pick-sub {
+  color: rgba(255, 255, 255, 0.72);
+}
+.seg-pill.is-unavail {
+  opacity: 0.34;
+  pointer-events: none;
+}
+
 .gen-mode-bar {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
